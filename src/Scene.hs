@@ -1,10 +1,15 @@
 module Scene (Shape(..), Art(..), scene) where
 
 import Game
+import Campaign
 import Text.Printf (printf)
 
 type Color = Int
-data Art = Ace | Regent | Lancer | Minefish deriving (Eq, Enum, Show)
+data Art = Ace | Regent | Lancer | Minefish | Shrimp | Nautilus | Mantis | Medusa
+         | IronCrab | Eel | Narwhal | Lionfish | Shogun deriving (Eq, Enum, Show)
+
+flagArt :: Int -> Art
+flagArt n = if n == 1 then Regent else toEnum (fromEnum Shrimp + n-2)
 data Shape = Box Color Int Int Int Int | Oval Color Int Int Int Int
            | Tri Color Point Point Point | Label Color Int Int Int String
            | Sprite Art Int Int Int Int deriving (Eq, Show)
@@ -73,6 +78,7 @@ enemy f = place (pos f) (body ++ [Tri gold (-5,-27) (5,-27) (0,-22) | prize f])
                   Oval coral (-19) (-16) 39 28, Oval gold (-16) (-12) 31 17,
                   Box ink (-17) (-7) 24 8, Box foam (-15) (-6) 8 4, Box foam (-3) (-6) 7 4]
       Pudding -> monarch f
+      Admiral n -> [Sprite (flagArt n) (-102) (-60) 204 120]
 
 dessertEffects :: Foe -> [Shape]
 dessertEffects f = maybe [] renderCherry (cherry f) ++ maybe [] renderRay (caramel f)
@@ -101,21 +107,41 @@ dessertEffects f = maybe [] renderCherry (cherry f) ++ maybe [] renderRay (caram
         ribbon c width = [Tri c (0,h-width) (u,v-width) (u,v+width),
                           Tri c (0,h-width) (u,v+width) (0,h+width)]
 
-background :: Int -> [Shape]
-background t =
-  [Box deep 0 0 720 405, Oval 0x49596e 453 60 128 128, Oval 0x937568 462 69 110 110
-  , Oval deep 474 63 103 103]
+landmark :: Int -> Int -> [Shape]
+landmark sector t = concat [place (mod (i*224-t `div` 3) 896-80,334) silhouette | i <- [0..3]]
+  where
+    c = tide (route sector)
+    silhouette = case sector of
+      2 -> [Box c 7 (-66) 5 66, Box c 43 (-66) 5 66, Box c 0 (-71) 55 6, Box c 3 (-59) 49 4]
+      3 -> [Tri c (-8,0) (10,-59) (26,0), Oval foam 6 (-60) 7 4]
+      4 -> [Box c 5 (-30) 6 30, Tri c (9,-13) (-13,-31) (7,-22), Tri c (9,-23) (27,-48) (11,-35)]
+      5 -> [Tri c (0,0) (22,-88) (37,0), Tri c (26,0) (52,-51) (48,0)]
+      6 -> [Box c 0 (-31) 60 31, Box c 3 (-73) 9 50, Box c 43 (-61) 7 45, Tri c (16,-31) (34,-46) (35,-31)]
+      7 -> [Tri c (0,-9) (42,-81) (42,-9), Box c 43 (-84) 3 84, Tri c (46,-11) (46,-66) (68,-11)]
+      8 -> [Tri c (-21,0) (7,-48) (24,0), Tri c (10,0) (54,-78) (67,0)]
+      9 -> [Tri c (-30,0) (20,-71) (85,0), Oval coral 15 (-73) 12 4]
+      10 -> [Tri c (-26,0) (-8,-81) (5,0), Tri c (0,0) (25,-113) (43,0), Oval plum 16 (-80) 13 8]
+      _ -> []
+
+background :: Int -> Int -> [Shape]
+background sector t =
+  [Box (sky zone) 0 0 720 405, Oval 0x49596e 453 60 128 128, Oval 0x937568 462 69 110 110
+  , Oval (sky zone) 474 63 103 103]
   ++ [Oval sea (mod (i*137-div t 3) 770-24) (58+mod (i*47) 248) s s
       | i <- [1..44], let s = 2+mod i 4]
   ++ concat [place (mod (i*125-div t 2) 875-90, 319)
-      [Tri sea (-65,19) (12,-h) (76,19), Tri 0x35798a (-7,12-h) (12,-h) (29,14-h)]
+      [Tri (tide zone) (-65,19) (12,-h) (76,19), Tri 0x35798a (-7,12-h) (12,-h) (29,14-h)]
       | i <- [0..6], let h = 23+mod (i*37) 49]
-  ++ [Box sea 0 336 720 34, Box foam 0 338 720 2]
+  ++ landmark sector t
+  ++ [Box (tide zone) 0 336 720 34, Box foam 0 338 720 2]
   ++ [Box 0x468d94 (mod (i*79-t) 790-42) (345+mod i 3*6) 39 2 | i <- [0..19]]
+  where zone = route sector
 
 scene :: Game -> [Shape]
-scene g = background (tick g) ++ world ++ hud ++ overlay
+scene g = background (stage g) (tick g) ++ world ++ hud ++ overlay
   where
+    zone = route (stage g)
+    stageLabel = printf "%02d / %02d   %s" (stage g) finalStage (waters zone)
     spoon f = case scoop f of
       Just (Mark y) -> [Box gold x (y-1) 10 2 | x <- [mod (tick g) 20, mod (tick g) 20+20..719]]
         ++ [Label gold 19 (y-23) 16 "SPOON INCOMING!"]
@@ -123,6 +149,15 @@ scene g = background (tick g) ++ world ++ hud ++ overlay
                              Oval foam (x+4) (y-10) 31 18]
       Nothing -> []
     world = concatMap spoon (foes g) ++ concatMap dessertEffects (foes g) ++ concatMap enemy (foes g)
+      ++ concat [place q [Oval ink (-13) (-13) 27 27, Oval gold (-11) (-11) 23 23, Oval deep (-8) (-8) 17 17,
+                         Label cream (-5) (-8) 14 (case item of { Repair -> "+"; PearlCharm -> "P"; Reactor -> "R" })]
+                | (item,q) <- cargo g]
+      ++ (if lance g > 0 then let (x,y) = pilot g in [Box sea x (y-9) (720-x) 18,
+              Box foam x (y-5) (720-x) 10, Box cream x (y-1) (720-x) 3] else [])
+      ++ [Oval foam (x-4) (y-4) 8 8 | surge g > 0, i <- [0..63 :: Int],
+            let a = fromIntegral i*pi/32 :: Double
+                r = fromIntegral (36-surge g)*16
+                (x,y) = add (pilot g) (round (r*cos a),round (r*sin a))]
       ++ concat [place p [Oval plum (-10) (-8) 20 16, Oval gold (-9) (-8) 18 13, Box cream (-2) (-6) 4 9]
                 | p <- capsules g]
       ++ [Box foam (x-6) (y-2) 13 4 | Shot (x,y) _ <- shots g]
@@ -144,7 +179,7 @@ scene g = background (tick g) ++ world ++ hud ++ overlay
       where rim = case style of { Needle -> 0xff567e; Pearl -> 0x71c7ff; Ember -> gold }
     hud = [Box ink 0 0 720 40, Box melon 0 38 (min 720 (div (tick g*720) bossTime)) 2
           , Label cream 16 8 20 (printf "SCORE  %06d" (score g))
-          , Label gold 588 8 20 ("LIVES  " ++ show (lives g))
+          , Label gold 541 8 17 (printf "LIFE %d   復活珠 %d" (lives g) (charms g))
           , Box ink 0 368 720 37, Label foam 14 378 14 "CAPSULE"]
        ++ concat [let x = 90+(n-1)*108; active = gauge g == n
                   in [Box (if active then gold else deep) x 374 104 25,
@@ -153,10 +188,11 @@ scene g = background (tick g) ++ world ++ hud ++ overlay
                      (3,if shield g then "SHIELD  ON" else "SHIELD"),(4,"OPTION  "++show (options g)),
                      (5,if seeker g then "SEEKER  ON" else "SEEKER")]]
        ++ [Label foam 635 378 15 "X  EQUIP"]
-       ++ case filter ((== Pudding) . kind) (foes g) of
-            f:_ -> [Label cream 248 11 14 (patternName (bossPhase f))
-                   , Box sea 377 16 116 6, Box coral 377 16 (div (hp f*116) bossHealth) 6]
-            [] -> [Label foam 269 10 16 "01   /   KUROSHIO"]
+       ++ [Label foam 172 11 14 (printf "C %03d%%" (energy g)), Label cream 242 10 16 stageLabel]
+       ++ case filter isBoss (foes g) of
+            f:_ -> [Label cream 409 4 12 (patternName (bossPhase f))
+                   , Box sea 407 22 105 5, Box coral 407 22 (div (hp f*105) (hull f)) 5]
+            [] -> []
     patternName Undertow = "I   /   UNDERTOW"
     patternName Whirlpool = "II   /   WHIRLPOOL"
     patternName Eclipse = "III   /   ECLIPSE"
@@ -169,13 +205,22 @@ scene g = background (tick g) ++ world ++ hud ++ overlay
       Title -> [Box ink 60 86 600 222, Box gold 60 86 600 3, Sprite Ace 449 121 184 108,
                 Label gold 85 107 19 "潮蝕    /    KUROSHIO", Label cream 83 145 46 "TIDAL ECLIPSE",
                 Label gold 85 222 20 "ENTER / SPACE     Launch & fire",
-                Label foam 85 270 15 "ARROWS  Move     SHIFT  Focus     X  Equip     P  Pause"]
+                Label cream 85 254 15 "C  潮撃波     SHIFT + C  波動砲",
+                Label foam 85 278 14 "ARROWS  Move     SHIFT  Focus     X  Equip     P  Pause"]
+      Port -> [Box ink 70 86 580 216, Box gold 70 86 580 3, Label gold 94 102 20 (stageLabel ++ "   CLEAR"),
+               Label cream 94 134 26 "補給港   /   装備を選んで次の海域へ",
+               Label foam 94 183 17 "1   船体修理   +3 LIFE     /     Space でも選択",
+               Label foam 94 210 17 (printf "2   復活珠       %d / 3  個     +1 LIFE" (charms g)),
+               Label foam 94 237 17 (printf "3   炉心強化   Lv.%d / 5     +1 LIFE" (reactor g)),
+               Label gold 94 274 15 ("NEXT   /   " ++ waters (route (stage g+1)))]
       Paused -> card "ON A BREAK" "Your order is on hold." "P   /   Resume"
       Lost -> card "ORDER UP!" ("Final score    " ++ show (score g)) "ENTER   /   Try again"
-      Clear -> card "BON APPETIT!" ("Royal Pudding served!    Score  " ++ show (score g)) "ENTER   /   Fly again"
+      Clear -> card "ALL SEAS CLEAR" ("全十海域制覇    SCORE  " ++ show (score g)) "ENTER   /   Fly again"
       Playing | caution (tick g) ->
         [Box 0x341e31 0 128 720 132, Box coral 0 129 720 2, Box coral 0 257 720 2]
         ++ [Tri gold (x,y) (x+13,y) (x+4,y+6) | y <- [133,246], x <- [-20+mod (tick g) 25,5+mod (tick g) 25..720]]
-        ++ [Label gold 64 149 48 "CAUTION", Label cream 66 209 20 "御膳旗艦   /   CARAMEL REGENT",
-            Sprite Regent 450 140 180 105]
-      Playing -> []
+        ++ [Label gold 64 149 48 "CAUTION", Label cream 66 209 20 ("敵旗艦   /   " ++ flagship zone),
+            Sprite (flagArt (stage g)) 450 140 180 105]
+      Playing | grace g > 110 -> [Label gold 26 45 17 "復活珠発動   /   REVIVE"]
+              | tick g < 80 -> [Label cream 24 47 19 stageLabel]
+              | otherwise -> []

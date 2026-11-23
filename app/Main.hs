@@ -33,9 +33,13 @@ draw shape = case shape of
   where n = fromIntegral
 
 decode :: CInt -> Input
-decode bits = Input (key 1 - key 0) (key 3 - key 2) (on 4) (on 5) (on 6) (on 7) (on 8)
+decode bits = Input (key 1 - key 0) (key 3 - key 2) (on 4) (on 5) (on 6) (on 7) (on 8) (on 10) pick
   where on = testBit bits
         key = fromEnum . on
+        pick | on 11 = Just Repair
+             | on 12 = Just PearlCharm
+             | on 13 = Just Reactor
+             | otherwise = Nothing
 
 loop :: Word64 -> Game -> IO ()
 loop target g = do
@@ -48,6 +52,7 @@ loop target g = do
                   | tick next >= bossTime -> 3
                   | otherwise -> 1
           Clear -> 4
+          Port -> 4
           Lost -> 5
           Paused -> 6
         cues = if tick next /= tick g then effects next else []

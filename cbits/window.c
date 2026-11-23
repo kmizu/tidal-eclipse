@@ -11,8 +11,9 @@ static HBITMAP bitmap, old_bitmap;
 static HFONT fonts[64];
 static int held, pressed, quit;
 static HDC sprite_dc;
-static HBITMAP sprites[4];
-static BITMAP sprite_sizes[4];
+enum { SPRITE_COUNT = 13 };
+static HBITMAP sprites[SPRITE_COUNT];
+static BITMAP sprite_sizes[SPRITE_COUNT];
 enum { FIRE = 16, CONFIRM = 64, SPACE = 512 };
 
 static int key_bit(WPARAM key) {
@@ -24,6 +25,10 @@ static int key_bit(WPARAM key) {
         case 'Z': return FIRE;
         case VK_SPACE: return SPACE;
         case 'X': return 32;
+        case 'C': return 1024;
+        case '1': return 2048;
+        case '2': return 4096;
+        case '3': return 8192;
         case VK_RETURN: return CONFIRM;
         case 'P': return 128;
         case VK_SHIFT: return 256;
@@ -82,7 +87,7 @@ int window_open(void) {
     HDC dc = GetDC(window);
     canvas = CreateCompatibleDC(dc);
     sprite_dc = CreateCompatibleDC(dc);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < SPRITE_COUNT; ++i) {
         sprites[i] = LoadBitmapA(instance, MAKEINTRESOURCEA(101 + i));
         if (!sprites[i]) return 0;
         GetObject(sprites[i], sizeof(BITMAP), &sprite_sizes[i]);
@@ -105,7 +110,7 @@ void window_close(void) {
     SelectObject(canvas, old_bitmap);
     DeleteDC(canvas);
     DeleteDC(sprite_dc);
-    for (int i = 0; i < 4; ++i) DeleteObject(sprites[i]);
+    for (int i = 0; i < SPRITE_COUNT; ++i) DeleteObject(sprites[i]);
     DeleteObject(bitmap);
     for (int i = 0; i < 64; ++i) if (fonts[i]) DeleteObject(fonts[i]);
 }

@@ -3,6 +3,7 @@ module Main (main) where
 import Control.Monad (unless)
 import Game
 import Scene (scene)
+import Campaign (finalStage)
 
 check :: String -> Bool -> IO ()
 check name ok = unless ok (fail name)
@@ -42,13 +43,16 @@ main = do
     && length (shots (step idle { firing = True } armed)) == 2)
   check "shield then grace" (lives protected == 3 && not (shield protected)
     && grace protected > 0 && lives (strike protected) == 3)
-  let lost = strike start { lives = 1 }
+  let lost = strike start { lives = 1, charms = 0 }
+      rescued = strike start { lives = 1 }
+  check "revival consumes one charm and clears bullets" (lives rescued == 3 && charms rescued == 0
+      && phase rescued == Playing && grace rescued == 180 && null (hazards rescued))
   check "last hit and restart" (phase lost == Lost && step idle { confirm = True } lost == start)
   check "boss arrives" (map kind (foes (step idle start { tick = bossTime-1 })) == [Pudding])
-  check "boss clear" (phase (step idle (at boss start)) == Clear)
+  check "first boss opens port" (phase (step idle (at boss start)) == Port)
   let slow = step idle { focus = True, horizontal = 1 } start { speed = 2 }
       surface offset = step idle start { hazards = [emit Pearl (add (pilot start) (offset,0)) 0 0] }
-      petals h a = volley bossTime (100,200) boss { hp = h, age = a }
+      petals h a = volley 1 bossTime (100,200) boss { hp = h, age = a }
   check "focus ignores speed upgrades" (focused slow && pilot slow == add (pilot start) (1,0))
   check "visible core collision boundary" (lives (surface 6) == 2 && lives (surface 7) == 3)
   check "phases follow remaining health" (map (\h -> bossPhase boss { hp = h }) [150,100,50]
@@ -57,7 +61,7 @@ main = do
   check "ring overlaps fan on shared beat" (length (petals bossHealth 92) == 33)
   check "spiral rotates between bursts" (length (petals 75 90) == 5 && petals 75 90 /= petals 75 99)
   check "two final rings" (length (petals 30 88) == 13 && length (petals 30 99) == 13)
-  check "no point-blank aimed volley" (null (volley bossTime (545,200) boss { age = 92, hp = bossHealth }))
+  check "no point-blank aimed volley" (null (volley 1 bossTime (545,200) boss { age = 92, hp = bossHealth }))
   check "subpixel motion" (map pelletAt (iterate movePellets [emit Pearl (40,100) 0.5 0] !! 6) == [(43,100)])
   let windup = boss { age = 160 }
       incoming = boss { age = 252 }
@@ -92,4 +96,19 @@ main = do
       check "beam ends before recovery" (caramel (bossAt 810) == Nothing)
     _ -> fail "brulee sequence"
   check "scene generation" (all (not . null . scene) [initial,start,paused,popped,lost])
+  let nova = step idle { special=True } start { foes = [squid], hazards = [emit Ember (pilot start) 0 0] }
+      beam = step idle { special=True, focus=True } (start {foes=[squid]})
+      salvaged = step idle start { cargo = [(PearlCharm,pilot start)] }
+  check "nova clears bullets and spends energy" (null (hazards nova) && null (foes nova) && energy nova == 0 && surge nova > 0)
+  check "focused special starts a beam" (lance beam == 72 && null (foes beam) && surge beam == 0)
+  check "collect salvage once" (charms salvaged == 2 && null (cargo salvaged))
+  let finish g = case wave (stage g) bossTime of
+        [flag] -> step idle (at flag {pos=(610,205),hp=1} g)
+        _ -> error "expected one flagship at the end of this stage"
+      next g = step idle {supply=Just Reactor} (finish g)
+      fleet = take finalStage (iterate next start { options=1 })
+  check "ten sorties with persistent gear and scores" (map stage fleet == [1..10]
+     && all ((==Playing) . phase) fleet && all ((==1) . options) fleet
+     && reactor (last fleet)==5 && score (last fleet)==225000)
+  check "only last flagship ends campaign" (map (phase . finish) fleet == replicate 9 Port ++ [Clear])
   putStrLn "All game checks passed."

@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name: hashooting
-version: 0.1.0.0
+version: 0.2.0.0
 build-type: Custom
 synopsis: A side-scrolling arcade game in a flying sushi kitchen
 extra-source-files: assets/*.bmp, assets/*.ico, assets/game.rc, assets/audio/*.wav, tools/compose.py
@@ -16,7 +16,7 @@ common settings
 library
   import: settings
   hs-source-dirs: src
-  exposed-modules: Game, Scene
+  exposed-modules: Game, Scene, Campaign
 
 executable tidal-eclipse
   import: settings
