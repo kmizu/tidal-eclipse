@@ -2,7 +2,11 @@
 
 タコのすし皿艇で黒潮を渡る、Windows用の横スクロール弾幕シューティング。兜イカは狙い弾、装甲フグは膨らんでから放射弾。カニは突進のあとにハサミを伸ばし、上下から三連射する。
 
-## ビルドと起動
+## ダウンロード
+
+[Windows x64 版をダウンロード](https://github.com/kmizu/tidal-eclipse/releases/latest/download/tidal-eclipse.exe)して、`tidal-eclipse.exe` をダブルクリック。Space または Enter で出撃、そのまま長押しで連射できる。
+
+## ソースからビルド
 
 Windows x64 に [Haskell Stack](https://haskellstack.org/) をインストールし、プロジェクトのフォルダで次を実行する。
 
