@@ -1,0 +1,38 @@
+cabal-version: 3.0
+name: hashooting
+version: 0.1.0.0
+build-type: Custom
+synopsis: A side-scrolling arcade game in a flying sushi kitchen
+extra-source-files: assets/*.bmp, assets/*.ico, assets/game.rc, assets/audio/*.wav, tools/compose.py
+
+custom-setup
+  setup-depends: base, Cabal >=3.6 && <3.15, directory, filepath, process
+
+common settings
+  default-language: GHC2021
+  ghc-options: -Wall
+  build-depends: base >=4.16 && <5
+
+library
+  import: settings
+  hs-source-dirs: src
+  exposed-modules: Game, Scene
+
+executable tidal-eclipse
+  import: settings
+  hs-source-dirs: app
+  main-is: Main.hs
+  build-depends: hashooting
+  if os(windows)
+    c-sources: cbits/window.c, cbits/audio.c
+    extra-libraries: user32, gdi32, msimg32, winmm
+    ghc-options: -optl-mwindows
+  else
+    buildable: False
+
+test-suite game-tests
+  import: settings
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Spec.hs
+  build-depends: hashooting

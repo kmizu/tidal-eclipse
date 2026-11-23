@@ -1,0 +1,65 @@
+module Main (main) where
+
+import Control.Concurrent (threadDelay)
+import Control.Exception (bracket_)
+import Control.Monad (unless)
+import Data.Bits (setBit, testBit)
+import Data.List (foldl')
+import Data.Word (Word64)
+import Foreign.C.String (CWString, withCWString)
+import Foreign.C.Types (CInt(..))
+import GHC.Clock (getMonotonicTimeNSec)
+import Game
+import Scene
+
+foreign import ccall unsafe "window_open" open :: IO CInt
+foreign import ccall unsafe "window_close" close :: IO ()
+foreign import ccall unsafe "window_input" poll :: IO CInt
+foreign import ccall unsafe "window_present" present :: IO ()
+foreign import ccall unsafe "sound_frame" soundFrame :: CInt -> CInt -> IO ()
+foreign import ccall unsafe "shape_box" box :: CInt -> CInt -> CInt -> CInt -> CInt -> IO ()
+foreign import ccall unsafe "shape_oval" oval :: CInt -> CInt -> CInt -> CInt -> CInt -> IO ()
+foreign import ccall unsafe "shape_tri" tri :: CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> CInt -> IO ()
+foreign import ccall unsafe "shape_sprite" sprite :: CInt -> CInt -> CInt -> CInt -> CInt -> IO ()
+foreign import ccall unsafe "shape_text" label :: CInt -> CInt -> CInt -> CInt -> CWString -> IO ()
+
+draw :: Shape -> IO ()
+draw shape = case shape of
+  Box c x y w h -> box (n c) (n x) (n y) (n w) (n h)
+  Sprite art x y w h -> sprite (n (fromEnum art)) (n x) (n y) (n w) (n h)
+  Oval c x y w h -> oval (n c) (n x) (n y) (n w) (n h)
+  Tri c (x,y) (u,v) (a,b) -> tri (n c) (n x) (n y) (n u) (n v) (n a) (n b)
+  Label c x y h s -> withCWString s (label (n c) (n x) (n y) (n h))
+  where n = fromIntegral
+
+decode :: CInt -> Input
+decode bits = Input (key 1 - key 0) (key 3 - key 2) (on 4) (on 5) (on 6) (on 7) (on 8)
+  where on = testBit bits
+        key = fromEnum . on
+
+loop :: Word64 -> Game -> IO ()
+loop target g = do
+  bits <- poll
+  unless (bits < 0) $ do
+    let next = step (decode bits) g
+        track = case phase next of
+          Title -> 0
+          Playing | caution (tick next) -> 2
+                  | tick next >= bossTime -> 3
+                  | otherwise -> 1
+          Clear -> 4
+          Lost -> 5
+          Paused -> 6
+        cues = if tick next /= tick g then effects next else []
+    soundFrame track (foldl' setBit 0 (map fromEnum cues))
+    mapM_ draw (scene next)
+    present
+    now <- getMonotonicTimeNSec
+    let deadline = target + 16666667
+    if now < deadline
+      then threadDelay (fromIntegral ((deadline-now) `div` 1000)) >> loop deadline next
+      else loop (if now-deadline > 100000000 then now else deadline) next
+
+main :: IO ()
+main = bracket_ acquire close (getMonotonicTimeNSec >>= flip loop initial)
+  where acquire = open >>= \ok -> unless (ok /= 0) (ioError (userError "Window creation failed"))
