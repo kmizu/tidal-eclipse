@@ -10,13 +10,13 @@ custom-setup
 
 common settings
   default-language: GHC2021
-  ghc-options: -Wall
-  build-depends: base >=4.16 && <5
+  ghc-options: -Wall -O2 -funbox-strict-fields
+  build-depends: base >=4.16 && <5, array >=0.5 && <0.6
 
 library
   import: settings
   hs-source-dirs: src
-  exposed-modules: Game, Scene, Campaign
+  exposed-modules: Game, Scene, Campaign, Pellet
 
 executable tidal-eclipse
   import: settings
@@ -26,7 +26,7 @@ executable tidal-eclipse
   if os(windows)
     c-sources: cbits/window.c, cbits/audio.c
     extra-libraries: user32, gdi32, msimg32, winmm
-    ghc-options: -optl-mwindows
+    ghc-options: -optl-mwindows -rtsopts "-with-rtsopts=-A4m"
   else
     buildable: False
 
