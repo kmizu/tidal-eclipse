@@ -4,12 +4,12 @@
 #include <stdint.h>
 #include <string.h>
 
-enum { TRACKS = 6, FX = 8, PAUSE = 6, BLOCK = 256, BUFFERS = 4 };
+enum { TRACKS = 6, FX = 11, PAUSE = 6, BLOCK = 256, BUFFERS = 4 };
 typedef struct { const int16_t *pcm; DWORD length; } Clip;
 typedef struct { Clip clip; DWORD cursor; int gain; } Voice;
 static Clip music[TRACKS], sounds[FX];
 static Voice voices[16];
-static const int gains[FX] = {39,54,62,78,64,68,76,85};
+static const int gains[FX] = {32,54,64,78,62,70,76,88,24,26,74};
 static HWAVEOUT device;
 static WAVEHDR headers[BUFFERS];
 static int16_t blocks[BUFFERS][BLOCK];

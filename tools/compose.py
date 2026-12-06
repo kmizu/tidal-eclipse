@@ -133,5 +133,8 @@ for start,duration,hz in [(0,.52,220),(.17,.59,170),(.41,1.14,115)]:
     j=round(start*RATE)
     rupture[j:j+len(part)] += .72*part
 save("rupture",np.tanh(rupture))
+save("hit", .42*sweep(.038, 1950, 620, .25))
+save("graze", .38*sweep(.045, 2400, 3600, .35))
+save("cancel", np.tanh(.75*chime([79,84,88,91,96], .042)))
 save("victory",chime([67,72,76,79,84,88,91],.15))
 save("lost",chime([67,63,58,55,48],.22))

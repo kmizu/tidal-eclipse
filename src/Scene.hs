@@ -16,7 +16,7 @@ data Shape = Box Color Int Int Int Int | Oval Color Int Int Int Int
            | Tri Color Point Point Point | Label Color Int Int Int String
            | Sprite Art Int Int Int Int deriving (Eq, Show)
 
-ink, deep, sea, foam, melon, gold, coral, cream, plum :: Color
+ink, deep, sea, foam, melon, gold, coral, cream, plum, skyBlue :: Color
 ink = 0x142436
 deep = 0x193853
 sea = 0x276678
@@ -26,6 +26,7 @@ gold = 0xffcb64
 coral = 0xf47968
 cream = 0xfff3ce
 plum = 0x993e60
+skyBlue = 0x71c7ff
 
 -- Shift local sprite coordinates directly into the downstream consumer.
 {-# INLINE place #-}
@@ -55,18 +56,23 @@ padInt width n tailStr = go width (max 0 n) tailStr
 {-# INLINE ship #-}
 ship :: Applicative f => (Shape -> f ()) -> Game -> f ()
 ship at g =
-  at (Tri sea (P (-24) 1) (P (-39-flame) 5) (P (-24) 9))
-  *> at (Tri foam (P (-27) 2) (P (-36-flame) 5) (P (-27) 8))
+  when (od > 0)
+    (at (Oval gold (-36) (-22) 68 44) *> at (Oval deep (-32) (-19) 60 38)
+     *> at (Tri gold (P (-26) (-2)) (P (-52-flame) 5) (P (-26) 12)))
+  *> at (Tri (if od > 0 then gold else sea) (P (-24) 1) (P (-39-flame) 5) (P (-24) 9))
+  *> at (Tri (if od > 0 then cream else foam) (P (-27) 2) (P (-36-flame) 5) (P (-27) 8))
   *> at (Sprite Ace (-34) (-25+bobble) 74 44)
-  *> when (reload g >= 7) (at (Tri cream (P 38 2) (P 48 4) (P 38 6)))
-  *> loopRange 1 (speed g) (\n ->
-       let pod = place (P (-22) (11-n*12)) at
+  *> when (reload g >= 2 && firingFlash) (at (Tri cream (P 38 1) (P 52 4) (P 38 7)))
+  *> loopRange 1 (min 3 (speed g)) (\n ->
+       let pod = place (P (-22) (13-n*10)) at
        in pod (Box ink (-6) (-2) 12 6) *> pod (Box gold (-7) (-1) 9 4)
           *> pod (Tri foam (P (-7) (-1)) (P (-14-flame) 1) (P (-7) 3)))
-  *> loopRange 1 (spread g) (\n -> at (Box gold 11 (9+2*n) (12+n*2) 3))
-  *> when (seeker g) (at (Oval ink (-1) 12 24 8) *> at (Box coral 3 14 15 4) *> at (Tri gold (P 17 12) (P 25 15) (P 17 19)))
+  *> loopRange 1 (min 3 (spread g)) (\n -> at (Box gold 11 (8+2*n) (12+n*2) 3))
+  *> when (seeker g > 0) (at (Oval ink (-1) 12 24 8) *> at (Box coral 3 14 15 4) *> at (Tri gold (P 17 12) (P 25 15) (P 17 19)))
   where
-    flame = if focused g then 2 else 3 + mod (tick g) 7
+    od = overdrive g
+    firingFlash = mod (tick g) 4 < 2
+    flame = if focused g then 3 else 4 + mod (tick g) 8 + (if od > 0 then 5 else 0)
     bobble = mod (div (tick g) 9) 2
 
 {-# INLINE cherrySprite #-}
@@ -88,7 +94,14 @@ monarch at f =
 
 {-# INLINE enemy #-}
 enemy :: Applicative f => (Shape -> f ()) -> Foe -> f ()
-enemy out f = body *> when (prize f) (at (Tri gold (P (-5) (-27)) (P 5 (-27)) (P 0 (-22))))
+enemy out f =
+  when (isBoss f && bossPhase f == Eclipse && mod a 16 < 8)
+    (at (Oval coral (-68) (-54) 136 108) *> at (Oval deep (-62) (-48) 124 96))
+  *> body
+  *> when (flash f > 0)
+       (let r = min 44 (radius (kind f) - 2)
+        in at (Oval cream (-r) (-r `div` 2 - 4) (r*2) (r + 8)))
+  *> when (prize f) (at (Tri gold (P (-5) (-27)) (P 5 (-27)) (P 0 (-22))))
   where
     at = place (pos f) out
     a = age f
@@ -105,6 +118,13 @@ enemy out f = body *> when (prize f) (at (Tri gold (P (-5) (-27)) (P 5 (-27)) (P
                  *> at (Tri plum (P 0 (-16)) (P 24 (-10)) (P 20 12)) *> at (Oval ink (-20) (-16) 42 34)
                  *> at (Oval coral (-19) (-16) 39 28) *> at (Oval gold (-16) (-12) 31 17)
                  *> at (Box ink (-17) (-7) 24 8) *> at (Box foam (-15) (-6) 8 4) *> at (Box foam (-3) (-6) 7 4)
+      Vanguard _ ->
+        let pulseR = 2 + mod (a `div` 5) 4
+        in at (Tri coral (P (-16) (-28)) (P 28 (-12)) (P 12 (-4)))
+           *> at (Tri coral (P (-16) 28) (P 28 12) (P 12 4))
+           *> at (Sprite Minefish (-44) (-30) 88 60)
+           *> at (Oval gold (-14-pulseR) (-10-pulseR) (20+pulseR*2) (20+pulseR*2))
+           *> at (Oval cream (-9) (-5) 10 10)
       Pudding -> monarch at f
       Admiral n -> at (Sprite (flagArt n) (-102) (-60) 204 120)
 
@@ -133,7 +153,7 @@ dessertEffects out f =
          *> cherrySprite atFruit
          *> when (fuse c < 30 && even (fuse c `div` 4)) (atFruit (Oval cream (-5) (-5) 10 10))
     renderRay r
-      | burning r = ribbon coral 8 *> ribbon gold 5 *> ribbon cream 2
+      | burning r = ribbon coral 9 *> ribbon gold 5 *> ribbon cream 2
       | otherwise = loopStep 0 13 u (\x -> out (Box gold x (rayHeight r x) 7 2))
                     *> out (Oval gold (u-9) (v-9) 18 18) *> out (Oval cream (u-5) (v-5) 10 10)
       where
@@ -163,80 +183,114 @@ landmark out sector t = when (sector >= 2 && sector <= 10) $
 {-# INLINE background #-}
 background :: Applicative f => (Shape -> f ()) -> Int -> Int -> f ()
 background out sector t =
-  out (Box (sky zone) 0 0 720 405) *> out (Oval 0x49596e 453 60 128 128) *> out (Oval 0x937568 462 69 110 110)
+  out (Box (sky zone) (-16) (-16) 752 437) *> out (Oval 0x49596e 453 60 128 128) *> out (Oval 0x937568 462 69 110 110)
   *> out (Oval (sky zone) 474 63 103 103)
   *> loopRange 1 44 (\i -> let s = 2+mod i 4 in out (Oval sea (mod (i*137-div t 3) 770-24) (58+mod (i*47) 248) s s))
   *> loopRange 0 6 (\i ->
        let h = 23+mod (i*37) 49; at = place (P (mod (i*125-div t 2) 875-90) 319) out
        in at (Tri (tide zone) (P (-65) 19) (P 12 (-h)) (P 76 19)) *> at (Tri 0x35798a (P (-7) (12-h)) (P 12 (-h)) (P 29 (14-h))))
   *> landmark out sector t
-  *> out (Box (tide zone) 0 336 720 34) *> out (Box foam 0 338 720 2)
+  *> out (Box (tide zone) (-16) 336 752 38) *> out (Box foam (-16) 338 752 2)
   *> loopRange 0 19 (\i -> out (Box 0x468d94 (mod (i*79-t) 790-42) (345+mod i 3*6) 39 2))
   where zone = route sector
 
 {-# INLINE renderScene #-}
 renderScene :: Applicative f => (Shape -> f ()) -> Game -> f ()
-renderScene out g = background out (stage g) (tick g) *> world *> hud *> overlay
+renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overlay
   where
     zone = route (stage g)
     stageLabel = stageTitle zone
+    shk = shake g
+    cam = if shk <= 0 || phase g /= Playing then P 0 0
+          else let amp = (shk + 2) `div` 3
+               in P ((mod (tick g * 7) 5 - 2) * amp) ((mod (tick g * 11) 5 - 2) * amp)
+    wOut = if shk <= 0 || phase g /= Playing then out else place cam out
     spoon f = case scoop f of
-      Just (Mark y) -> loopStep (mod (tick g) 20) 20 719 (\x -> out (Box gold x (y-1) 10 2))
-        *> out (Label gold 19 (y-23) 16 "SPOON INCOMING!")
-      Just (Sweep (P x y)) -> out (Box foam (x+20) (y-5) (720-x) 10) *> out (Oval cream x (y-14) 41 28)
-                              *> out (Oval foam (x+4) (y-10) 31 18)
+      Just (Mark y) ->
+        let warn = if kind f == Pudding then "SPOON INCOMING!" else "DANGER   /   LANCE LOCK!"
+        in loopStep (mod (tick g) 20) 20 719 (\x -> wOut (Box gold x (y-1) 10 2))
+           *> wOut (Label gold 19 (y-23) 16 warn)
+      Just (Sweep (P x y)) ->
+        let barCol = if kind f == Pudding then foam else coral
+        in wOut (Box barCol (x+20) (y-6) (720-x) 12) *> wOut (Oval cream x (y-14) 42 28)
+           *> wOut (Oval (if kind f == Pudding then foam else gold) (x+4) (y-10) 32 20)
       Nothing -> pure ()
-    atPilot = place (pilot g) out
-    world = traverse_ spoon (foes g) *> traverse_ (dessertEffects out) (foes g) *> traverse_ (enemy out) (foes g)
+    atPilot = place (pilot g) wOut
+    shotColor = if overdrive g > 0 then gold else if focused g then skyBlue else foam
+    world = traverse_ spoon (foes g) *> traverse_ (dessertEffects wOut) (foes g) *> traverse_ (enemy wOut) (foes g)
       *> traverse_ (\(Crate item q) ->
-           let at = place q out
+           let at = place q wOut
            in at (Oval ink (-13) (-13) 27 27) *> at (Oval gold (-11) (-11) 23 23) *> at (Oval deep (-8) (-8) 17 17)
               *> at (Label cream (-5) (-8) 14 (case item of { Repair -> "+"; PearlCharm -> "P"; Reactor -> "R" }))) (cargo g)
-      *> when (lance g > 0) (let P x y = pilot g in out (Box sea x (y-9) (720-x) 18)
-              *> out (Box foam x (y-5) (720-x) 10) *> out (Box cream x (y-1) (720-x) 3))
+      *> when (lance g > 0) (let P x y = pilot g in wOut (Box sea x (y-13) (720-x) 26)
+              *> wOut (Box skyBlue x (y-8) (720-x) 16) *> wOut (Box cream x (y-3) (720-x) 6))
       *> when (surge g > 0) (let r = fromIntegral (36-surge g)*16 :: Double; P px0 py0 = pilot g in
            loopRange 0 63 (\i -> let a = fromIntegral i*pi/32 :: Double
                                      x = px0 + round (r*cos a); y = py0 + round (r*sin a)
-                                 in out (Oval foam (x-4) (y-4) 8 8)))
-      *> traverse_ (\p -> let at = place p out in at (Oval plum (-10) (-8) 20 16)
+                                 in wOut (Oval gold (x-5) (y-5) 10 10) *> wOut (Oval cream (x-3) (y-3) 6 6)))
+      *> traverse_ (\s -> let at = place s wOut in
+           at (Oval gold (-6) (-6) 12 12) *> at (Tri cream (P 0 (-8)) (P 4 0) (P 0 8))
+           *> at (Tri cream (P (-8) 0) (P 0 (-3)) (P 8 0))) (stars g)
+      *> traverse_ (\p -> let at = place p wOut in at (Oval plum (-10) (-8) 20 16)
                           *> at (Oval gold (-9) (-8) 18 13) *> at (Box cream (-2) (-6) 4 9)) (capsules g)
-      *> traverse_ (\(Shot (P x y) _) -> out (Box foam (x-6) (y-2) 13 4)) (shots g)
-      *> traverse_ (\(Shot p _) -> let at = place p out in at (Tri gold (P (-4) (-2)) (P (-12) 0) (P (-4) 2))
-                                   *> at (Oval cream (-5) (-3) 13 6) *> at (Box coral 1 (-2) 5 4)) (missiles g)
-      *> traverse_ (\q -> let at = place q out in at (Tri sea (P (-6) (-2)) (P (-12) (-7)) (P 1 0))
-                          *> at (Oval ink (-10) (-6) 22 14) *> at (Oval gold (-9) (-6) 20 11)
-                          *> at (Oval foam (-4) (-5) 10 7) *> at (Box cream 6 (-1) 8 3)) (escorts g)
-      *> traverse_ (\(Spark q n) -> let r = 18-n; at = place q out in
-           at (Oval gold (r-2) (-2) 5 5) *> at (Oval gold (-r-2) (-2) 5 5) *> at (Oval gold (-2) (r-2) 5 5)
-           *> at (Oval gold (-2) (-r-2) 5 5) *> at (Oval gold (r-2) (r-2) 5 5) *> at (Oval gold (-r-2) (-r-2) 5 5)) (sparks g)
-      *> when (shield g) (atPilot (Oval foam (-25) (-24) 51 46) *> atPilot (Oval deep (-22) (-21) 45 40))
+      *> traverse_ (\(Shot (P x y) _) ->
+           if focused g
+             then wOut (Box shotColor (x-9) (y-3) 20 6) *> wOut (Box cream (x-6) (y-1) 15 2)
+             else wOut (Box shotColor (x-7) (y-2) 15 5) *> wOut (Box cream (x-4) (y-1) 10 2)) (shots g)
+      *> traverse_ (\(Shot p _) -> let at = place p wOut in at (Tri gold (P (-4) (-2)) (P (-14) 0) (P (-4) 2))
+                                   *> at (Oval cream (-5) (-3) 14 6) *> at (Box coral 1 (-2) 6 4)) (missiles g)
+      *> traverse_ (\q -> let at = place q wOut; oc = if overdrive g > 0 then coral else gold in
+           at (Tri sea (P (-6) (-2)) (P (-12) (-7)) (P 1 0))
+           *> at (Oval ink (-10) (-6) 22 14) *> at (Oval oc (-9) (-6) 20 11)
+           *> at (Oval foam (-4) (-5) 10 7) *> at (Box cream 6 (-1) 8 3)) (escorts g)
+      *> traverse_ (\(Spark q n kindTag) -> let at = place q wOut in case kindTag of
+           1 -> at (Box gold (-7) (-1) 15 3) *> at (Box cream (-1) (-7) 3 15)
+           2 -> let d = 10 - n in at (Oval skyBlue (d-2) (-d) 5 5) *> at (Oval cream (-d) (d-2) 4 4)
+           _ -> let r = 19 - n in
+                at (Oval gold (r-2) (-2) 6 6) *> at (Oval gold (-r-2) (-2) 6 6) *> at (Oval coral (-2) (r-2) 5 5)
+                *> at (Oval coral (-2) (-r-2) 5 5) *> at (Oval cream (r-2) (r-2) 4 4) *> at (Oval cream (-r-2) (-r-2) 4 4)) (sparks g)
+      *> when (shield g >= 3) (atPilot (Oval gold (-31) (-30) 63 58) *> atPilot (Oval deep (-28) (-27) 57 52))
+      *> when (shield g >= 2) (atPilot (Oval melon (-28) (-27) 57 52) *> atPilot (Oval deep (-25) (-24) 51 46))
+      *> when (shield g >= 1) (atPilot (Oval foam (-25) (-24) 51 46) *> atPilot (Oval deep (-22) (-21) 45 40))
       *> when (mod (div (grace g) 5) 2 == 0) (ship atPilot g)
       *> forPellets_ (hazards g) (\b ->
            let P bx by = pelletAt b
-               rim = case pelletStyle b of { Needle -> 0xff567e; Pearl -> 0x71c7ff; Ember -> gold }
-           in out (Oval ink (bx-5) (by-5) 11 11) *> out (Oval rim (bx-4) (by-4) 9 9) *> out (Oval cream (bx-2) (by-2) 5 5))
+               rim = case pelletStyle b of { Needle -> 0xff567e; Pearl -> skyBlue; Ember -> gold }
+           in wOut (Oval ink (bx-5) (by-5) 11 11) *> wOut (Oval rim (bx-4) (by-4) 9 9) *> wOut (Oval cream (bx-2) (by-2) 5 5))
       *> when (focused g) (atPilot (Oval ink (-5) (-5) 11 11)
            *> atPilot (Oval cream (-coreRadius) (-coreRadius) (2*coreRadius+1) (2*coreRadius+1)))
-    slot n name = let x = 90+(n-1)*108; active = gauge g == n
-                  in out (Box (if active then gold else deep) x 374 104 25)
-                     *> out (Label (if active then ink else cream) (x+7) 378 15 name)
-    speedTxt  = case speed g of  { 0 -> "SPEED  0";  1 -> "SPEED  1";  _ -> "SPEED  2" }
-    spreadTxt = case spread g of { 0 -> "SPREAD  0"; 1 -> "SPREAD  1"; _ -> "SPREAD  2" }
-    optTxt    = case options g of { 0 -> "OPTION  0"; 1 -> "OPTION  1"; _ -> "OPTION  2" }
-    findBoss [] = Nothing
-    findBoss (f:fs) | isBoss f = Just f | otherwise = findBoss fs
+    slot n name = let x = 90+(n-1)*108; active = gauge g == n; maxed = slotMaxed g n
+                      bg = if active then (if maxed then coral else gold) else deep
+                  in out (Box bg x 374 104 25)
+                     *> out (Label (if active then ink else if maxed then gold else cream) (x+7) 378 14 name)
+    speedTxt  = case speed g of  { 0 -> "SPEED  0";  1 -> "SPEED  1";  2 -> "SPEED  2";  3 -> "SPEED  3";  _ -> "SPEED  MAX" }
+    spreadTxt = case spread g of { 0 -> "WEAPON 0";  1 -> "WEAPON 1";  2 -> "WEAPON 2";  3 -> "WEAPON 3";  _ -> "WEAPON MAX" }
+    shieldTxt = case shield g of { 0 -> "SHIELD 0";  1 -> "SHIELD 1";  2 -> "SHIELD 2";  _ -> "SHIELD MAX" }
+    optTxt    = case options g of { 0 -> "OPTION 0"; 1 -> "OPTION 1";  2 -> "OPTION 2";  3 -> "OPTION 3";  _ -> "OPTION MAX" }
+    seekTxt   = case seeker g of { 0 -> "SEEKER 0";  1 -> "SEEKER 1";  2 -> "SEEKER 2";  _ -> "SEEKER MAX" }
+    equipHint = if gauge g >= 1 && slotMaxed g (gauge g) then "X  BOOST!" else "X  EQUIP"
+    findHeavy [] = Nothing
+    findHeavy (f:fs) | isBoss f || isElite f = Just f | otherwise = findHeavy fs
+    mult = multiplier g
     hud = out (Box ink 0 0 720 40) *> out (Box melon 0 38 (min 720 (div (tick g*720) bossTime)) 2)
-          *> out (Label cream 16 8 20 ("SCORE  " ++ padInt 6 (score g) ""))
-          *> out (Label gold 541 8 17 ("LIFE " ++ padInt 1 (lives g) ("   復活珠 " ++ padInt 1 (charms g) "")))
+          *> out (Label cream 14 8 20 ("SCORE  " ++ padInt 7 (score g) ""))
+          *> out (Label gold 545 8 17 ("LIFE " ++ padInt 1 (lives g) ("   復活珠 " ++ padInt 1 (charms g) "")))
           *> out (Box ink 0 368 720 37) *> out (Label foam 14 378 14 "CAPSULE")
-          *> slot 1 speedTxt *> slot 2 spreadTxt *> slot 3 (if shield g then "SHIELD  ON" else "SHIELD")
-          *> slot 4 optTxt *> slot 5 (if seeker g then "SEEKER  ON" else "SEEKER")
-          *> out (Label foam 635 378 15 "X  EQUIP")
-          *> out (Label foam 172 11 14 ("C " ++ padInt 3 (energy g) "%")) *> out (Label cream 242 10 16 stageLabel)
-          *> case findBoss (foes g) of
-               Just f -> out (Label cream 409 4 12 (patternName (bossPhase f)))
-                      *> out (Box sea 407 22 105 5) *> out (Box coral 407 22 (div (hp f*105) (hull f)) 5)
-               Nothing -> pure ()
+          *> slot 1 speedTxt *> slot 2 spreadTxt *> slot 3 shieldTxt *> slot 4 optTxt *> slot 5 seekTxt
+          *> out (Label (if overdrive g > 0 then gold else foam) 632 378 14 equipHint)
+          *> out (Label (if energy g >= 100 then gold else foam) 174 11 14 ("C " ++ padInt 3 (energy g) "%"))
+          *> out (Label cream 240 10 16 stageLabel)
+          *> (case findHeavy (foes g) of
+                Just f ->
+                  let tag = if isBoss f then patternName (bossPhase f) else "VANGUARD   /   ELITE"
+                  in out (Label cream 409 4 12 tag)
+                     *> out (Box sea 407 22 108 6) *> out (Box coral 407 22 (max 0 (div (hp f*108) (hull f))) 6)
+                Nothing ->
+                  if overdrive g > 0
+                    then out (Label gold 412 5 13 "OVERDRIVE!")
+                         *> out (Box deep 412 23 102 5) *> out (Box gold 412 23 (min 102 (div (overdrive g * 102) 360)) 5)
+                    else when (mult >= 2)
+                           (out (Label (if mult >= 6 then coral else gold) 416 9 16 ("x" ++ padInt 1 mult ("  CHAIN " ++ padInt 2 (chain g) "")))))
     patternName Undertow = "I   /   UNDERTOW"
     patternName Whirlpool = "II   /   WHIRLPOOL"
     patternName Eclipse = "III   /   ECLIPSE"
@@ -246,11 +300,12 @@ renderScene out g = background out (stage g) (tick g) *> world *> hud *> overlay
       *> out (Label cream 148 140 46 heading) *> out (Label foam 150 206 18 detail)
       *> out (Label gold 150 254 20 foot)
     overlay = case phase g of
-      Title -> out (Box ink 60 86 600 222) *> out (Box gold 60 86 600 3) *> out (Sprite Ace 449 121 184 108)
-               *> out (Label gold 85 107 19 "潮蝕    /    KUROSHIO") *> out (Label cream 83 145 46 "TIDAL ECLIPSE")
-               *> out (Label gold 85 222 20 "ENTER / SPACE     Launch & fire")
-               *> out (Label cream 85 254 15 "C  潮撃波     SHIFT + C  波動砲")
-               *> out (Label foam 85 278 14 "ARROWS  Move     SHIFT  Focus     X  Equip     P  Pause")
+      Title -> out (Box ink 60 80 600 236) *> out (Box gold 60 80 600 3) *> out (Sprite Ace 449 118 184 108)
+               *> out (Label gold 85 100 19 "潮蝕    /    KUROSHIO   0.3") *> out (Label cream 83 136 46 "TIDAL ECLIPSE")
+               *> out (Label gold 85 208 19 "ENTER / SPACE     Launch & rapid fire")
+               *> out (Label cream 85 239 15 "SHIFT  集中砲火・アイテム吸引     C  潮撃波     SHIFT + C  波動砲")
+               *> out (Label foam 85 264 14 "敵弾にかすってC回復＆倍率UP     MAX枠でXを押すとOVERDRIVE発動")
+               *> out (Label sea 85 287 13 "ARROWS  Move     X  Equip / Boost     P  Pause     ESC  Quit")
       Port -> out (Box ink 70 86 580 216) *> out (Box gold 70 86 580 3) *> out (Label gold 94 102 20 (clearTitle zone))
               *> out (Label cream 94 134 26 "補給港   /   装備を選んで次の海域へ")
               *> out (Label foam 94 183 17 "1   船体修理   +3 LIFE     /     Space でも選択")
@@ -268,6 +323,8 @@ renderScene out g = background out (stage g) (tick g) *> world *> hud *> overlay
            *> out (Label gold 64 149 48 "CAUTION") *> out (Label cream 66 209 20 (cautionTitle zone))
            *> out (Sprite (flagArt (stage g)) 450 140 180 105)
       Playing | grace g > 110 -> out (Label gold 26 45 17 "復活珠発動   /   REVIVE")
+              | overdrive g > 300 -> out (Label gold 26 45 18 "OVERDRIVE   /   覚醒連射!")
+              | tick g >= vanguardTime && tick g < vanguardTime + 75 -> out (Label coral 26 45 17 "敵先遣艦接近   /   ELITE VANGUARD")
               | tick g < 80 -> out (Label cream 24 47 19 stageLabel)
               | otherwise -> pure ()
 

@@ -6,7 +6,8 @@ module Pellet
   ( Point(..), px, py, add, near, Pattern(..), Pellet(..)
   , pelletScale, emit, pelletAt, pelletStyle
   , Pellets, emptyPellets, pelletsFromList, pelletsToList, pelletsNull, pelletsLength
-  , Volley(..), pushPellet, runVolley, movePellets, stepPellets, anyPelletNear, forPellets_
+  , Volley(..), pushPellet, runVolley, movePellets, stepPellets
+  , anyPelletNear, countPelletsNear, pelletsToStars, clearPelletsNear, forPellets_
   ) where
 
 import Control.Monad ((>=>))
@@ -160,6 +161,55 @@ anyPelletNear r (P ux uy) ps = go 0
     go i | i >= n = False
          | otherwise = let P bx by = pelletAt (indexPellet ps i); dx = bx-ux; dy = by-uy
                        in (dx*dx + dy*dy <= r2) || go (i+1)
+
+{-# INLINE countPelletsNear #-}
+countPelletsNear :: Int -> Point -> Pellets -> Int
+countPelletsNear r (P ux uy) ps = go 0 0
+  where
+    n = pelletsLength ps; r2 = r*r
+    go i acc | i >= n = acc
+             | otherwise =
+                 let P bx by = pelletAt (indexPellet ps i); dx = bx-ux; dy = by-uy
+                     hit = if dx*dx + dy*dy <= r2 then 1 else 0
+                 in go (i+1) (acc + hit)
+
+-- Convert cancelled bullets into up to maxStars evenly sampled star positions.
+pelletsToStars :: Int -> [Point] -> Pellets -> [Point]
+pelletsToStars maxStars existing ps
+  | n == 0 || maxStars <= 0 = existing
+  | otherwise = go 0 existing
+  where
+    n = pelletsLength ps
+    stride = max 1 ((n + maxStars - 1) `div` maxStars)
+    go i acc | i >= n = acc
+             | otherwise = go (i + stride) (pelletAt (indexPellet ps i) : acc)
+
+-- Clear bullets inside a blast/shield radius and return (remaining, cancelledStars, countCleared).
+clearPelletsNear :: Int -> Point -> Pellets -> (Pellets, [Point], Int)
+clearPelletsNear r center ps@(Pellets (ByteArray src#))
+  | n == 0 = (emptyPellets, [], 0)
+  | otherwise = runST $ do
+      let !(I# bytes#) = n `unsafeShiftL` 3
+      ST $ \s0 -> case newByteArray# bytes# s0 of
+        (# s1, dst# #) ->
+          let loop i@(I# i#) wIdx@(I# w#) stars cleared st0
+                | i >= n =
+                    if wIdx == 0
+                      then (# st0, (emptyPellets, stars, cleared) #)
+                      else let !(I# finalBytes#) = wIdx `unsafeShiftL` 3
+                           in case shrinkMutableByteArray# dst# finalBytes# st0 of
+                                st1 -> case unsafeFreezeByteArray# dst# st1 of
+                                  (# st2, ba# #) -> (# st2, (Pellets (ByteArray ba#), stars, cleared) #)
+                | otherwise =
+                    let raw = indexWord64Array# src# i#
+                        bp  = pelletAt (Pellet (W64# raw))
+                    in if near r center bp
+                         then let stars' = if cleared < 48 then bp : stars else stars
+                              in loop (i+1) wIdx stars' (cleared+1) st0
+                         else case writeWord64Array# dst# w# raw st0 of
+                                st1 -> loop (i+1) (wIdx+1) stars cleared st1
+          in loop 0 0 [] 0 s1
+  where n = pelletsLength ps
 
 {-# INLINE forPellets_ #-}
 forPellets_ :: Applicative f => Pellets -> (Pellet -> f ()) -> f ()
