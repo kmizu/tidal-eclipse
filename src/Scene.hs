@@ -28,6 +28,16 @@ cream = 0xfff3ce
 plum = 0x993e60
 skyBlue = 0x71c7ff
 
+craftName :: Craft -> String
+craftName Kuroshio = "黒潮丸"
+craftName Hayate   = "疾風・鉄火"
+craftName Genbu    = "玄武・大皿"
+
+rankName :: Rank -> String
+rankName Mild   = "MILD"
+rankName Arcade = "ARCADE"
+rankName Mania  = "ECLIPSE"
+
 -- Shift local sprite coordinates directly into the downstream consumer.
 {-# INLINE place #-}
 place :: Point -> (Shape -> f ()) -> (Shape -> f ())
@@ -64,21 +74,49 @@ ship at g =
   when (od > 0)
     (at (Oval gold (-36) (-22) 68 44) *> at (Oval deep (-32) (-19) 60 38)
      *> at (Tri gold (P (-26) (-2)) (P (-52-flame) 5) (P (-26) 12)))
-  *> at (Tri (if od > 0 then gold else sea) (P (-24) 1) (P (-39-flame) 5) (P (-24) 9))
-  *> at (Tri (if od > 0 then cream else foam) (P (-27) 2) (P (-36-flame) 5) (P (-27) 8))
+  *> hullExtraBefore
+  *> at (Tri plumeOuter (P (-24) 1) (P (-40-flame) 5) (P (-24) 9))
+  *> at (Tri plumeInner (P (-27) 2) (P (-36-flame) 5) (P (-27) 8))
   *> at (Sprite Ace (-34) (-25+bobble) 74 44)
+  *> hullExtraAfter
   *> when (reload g >= 2 && firingFlash) (at (Tri cream (P 38 1) (P 52 4) (P 38 7)))
   *> loopRange 1 (min 3 (speed g)) (\n ->
        let pod = place (P (-22) (13-n*10)) at
-       in pod (Box ink (-6) (-2) 12 6) *> pod (Box gold (-7) (-1) 9 4)
-          *> pod (Tri foam (P (-7) (-1)) (P (-14-flame) 1) (P (-7) 3)))
-  *> loopRange 1 (min 3 (spread g)) (\n -> at (Box gold 11 (8+2*n) (12+n*2) 3))
+       in pod (Box ink (-6) (-2) 12 6) *> pod (Box accent (-7) (-1) 9 4)
+          *> pod (Tri plumeInner (P (-7) (-1)) (P (-14-flame) 1) (P (-7) 3)))
+  *> loopRange 1 (min 3 (spread g)) (\n -> at (Box accent 11 (8+2*n) (12+n*2) 3))
   *> when (seeker g > 0) (at (Oval ink (-1) 12 24 8) *> at (Box coral 3 14 15 4) *> at (Tri gold (P 17 12) (P 25 15) (P 17 19)))
   where
+    cr = craft g
     od = overdrive g
     firingFlash = mod (tick g) 4 < 2
-    flame = if focused g then 3 else 4 + mod (tick g) 8 + (if od > 0 then 5 else 0)
+    flame = if focused g then 3 else 4 + mod (tick g) 8 + (if od > 0 then 5 else 0) + (if cr == Hayate then 4 else 0)
     bobble = mod (div (tick g) 9) 2
+    (plumeOuter, plumeInner, accent) = case cr of
+      Kuroshio -> (if od > 0 then gold else sea,   if od > 0 then cream else foam,  gold)
+      Hayate   -> (coral,                          gold,                            coral)
+      Genbu    -> (melon,                          foam,                            melon)
+    hullExtraBefore = case cr of
+      Kuroshio -> pure ()
+      Hayate ->
+        -- Swept-forward crimson canard wings + twin afterburners
+        at (Tri plum (P (-18) (-10)) (P 16 (-26)) (P 6 (-8)))
+        *> at (Tri coral (P (-14) (-10)) (P 12 (-22)) (P 4 (-9)))
+        *> at (Tri plum (P (-18) 14) (P 16 28) (P 6 12))
+        *> at (Tri coral (P (-14) 14) (P 12 24) (P 4 13))
+      Genbu ->
+        -- Heavy emerald twin armored pontoons
+        at (Oval ink (-28) (-28) 54 14) *> at (Oval melon (-26) (-26) 50 10)
+        *> at (Oval ink (-28) 16 54 14) *> at (Oval melon (-26) 18 50 10)
+    hullExtraAfter = case cr of
+      Kuroshio -> pure ()
+      Hayate ->
+        -- Twin long piercing lance barrels
+        at (Box coral 22 (-5) 24 3) *> at (Box cream 26 (-4) 18 1)
+        *> at (Box coral 22 7 24 3) *> at (Box cream 26 8 18 1)
+      Genbu ->
+        -- Heavy siege cannon collar
+        at (Box gold 20 (-4) 20 12) *> at (Box melon 22 (-2) 18 8) *> at (Box cream 28 0 10 4)
 
 {-# INLINE cherrySprite #-}
 cherrySprite :: Applicative f => (Shape -> f ()) -> f ()
@@ -139,8 +177,9 @@ dessertEffects out f =
   maybe (pure ()) renderCherry (cherry f) *> maybe (pure ()) renderRay (caramel f)
   *> traverse_ chain (broadsides f)
   where
+    halfGap = broadsideHalfGap f
     chain (Rangefinder gap) =
-      loopStep 18 24 536 (\x -> out (Box foam x (gap-28) 6 1) *> out (Box foam x (gap+28) 6 1))
+      loopStep 18 24 536 (\x -> out (Box foam x (gap-halfGap+1) 6 1) *> out (Box foam x (gap+halfGap-1) 6 1))
       *> out (Label foam 24 (gap-8) 14 "▲ 安全通路  PASSAGE ▼")
     chain (AnchorChain links) = traverse_ (\p ->
       let at = place p out
@@ -206,6 +245,7 @@ renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overla
   where
     zone = route (stage g)
     stageLabel = stageTitle zone
+    cr = craft g
     shk = shake g
     cam = if shk <= 0 || phase g /= Playing then P 0 0
           else let amp = (shk + 2) `div` 3
@@ -225,6 +265,8 @@ renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overla
       Nothing -> pure ()
     atPilot = place (pilot g) wOut
     shotColor = if overdrive g > 0 then gold else if focused g then skyBlue else foam
+    beamOuter = if cr == Hayate then coral else sea
+    beamMid   = if cr == Hayate then gold else skyBlue
     world = traverse_ spoon (foes g) *> traverse_ (dessertEffects wOut) (foes g) *> traverse_ (enemy wOut) (foes g)
       *> traverse_ (\(Crate item q) ->
            let at = place q wOut
@@ -234,8 +276,8 @@ renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overla
                  Reactor    -> ("R", "炉心UP")
            in at (Oval ink (-13) (-13) 27 27) *> at (Oval gold (-11) (-11) 23 23) *> at (Oval deep (-8) (-8) 17 17)
               *> at (Label cream (-5) (-9) 14 sym) *> at (Label gold (-18) 15 11 sub)) (cargo g)
-      *> when (lance g > 0) (let P x y = pilot g in wOut (Box sea x (y-13) (720-x) 26)
-              *> wOut (Box skyBlue x (y-8) (720-x) 16) *> wOut (Box cream x (y-3) (720-x) 6))
+      *> when (lance g > 0) (let P x y = pilot g in wOut (Box beamOuter x (y-14) (720-x) 28)
+              *> wOut (Box beamMid x (y-9) (720-x) 18) *> wOut (Box cream x (y-3) (720-x) 6))
       *> when (surge g > 0) (let r = fromIntegral (36-surge g)*16 :: Double; P px0 py0 = pilot g in
            loopRange 0 63 (\i -> let a = fromIntegral i*pi/32 :: Double
                                      x = px0 + round (r*cos a); y = py0 + round (r*sin a)
@@ -245,22 +287,32 @@ renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overla
            *> at (Tri cream (P (-8) 0) (P 0 (-3)) (P 8 0))) (stars g)
       *> traverse_ (\p -> let at = place p wOut in at (Oval plum (-10) (-8) 20 16)
                           *> at (Oval gold (-9) (-8) 18 13) *> at (Box cream (-2) (-6) 4 9)) (capsules g)
-      *> traverse_ (\(Shot (P x y) _) ->
-           if focused g
-             then wOut (Box shotColor (x-9) (y-3) 20 6) *> wOut (Box cream (x-6) (y-1) 15 2)
-             else wOut (Box shotColor (x-7) (y-2) 15 5) *> wOut (Box cream (x-4) (y-1) 10 2)) (shots g)
-      *> traverse_ (\(Shot p _) -> let at = place p wOut in at (Tri gold (P (-4) (-2)) (P (-14) 0) (P (-4) 2))
-                                   *> at (Oval cream (-5) (-3) 14 6) *> at (Box coral 1 (-2) 6 4)) (missiles g)
-      *> traverse_ (\q -> let at = place q wOut; oc = if overdrive g > 0 then coral else gold in
-           at (Tri sea (P (-6) (-2)) (P (-12) (-7)) (P 1 0))
-           *> at (Oval ink (-10) (-6) 22 14) *> at (Oval oc (-9) (-6) 20 11)
-           *> at (Oval foam (-4) (-5) 10 7) *> at (Box cream 6 (-1) 8 3)) (escorts g)
+      *> traverse_ (\(Shot (P x y) _ pow) ->
+           if pow < 0
+             then wOut (Box coral (x-12) (y-2) 26 5) *> wOut (Box cream (x-8) (y-1) 20 2)
+             else if pow >= 2
+               then wOut (Oval melon (x-8) (y-5) 18 10) *> wOut (Oval gold (x-5) (y-3) 12 6) *> wOut (Oval cream (x-2) (y-2) 6 4)
+               else if focused g
+                 then wOut (Box shotColor (x-9) (y-3) 20 6) *> wOut (Box cream (x-6) (y-1) 15 2)
+                 else wOut (Box shotColor (x-7) (y-2) 15 5) *> wOut (Box cream (x-4) (y-1) 10 2)) (shots g)
+      *> traverse_ (\(Shot p _ _) -> let at = place p wOut in at (Tri gold (P (-4) (-2)) (P (-14) 0) (P (-4) 2))
+                                     *> at (Oval cream (-5) (-3) 14 6) *> at (Box coral 1 (-2) 6 4)) (missiles g)
+      *> traverse_ (\q ->
+           let at = place q wOut
+               oc = if overdrive g > 0 then gold else case cr of { Hayate -> coral; Genbu -> melon; Kuroshio -> gold }
+           in if cr == Genbu
+                then at (Oval melon (-12) (-12) 24 24) *> at (Oval deep (-8) (-8) 16 16)
+                     *> at (Oval gold (-5) (-5) 10 10) *> at (Oval cream (-2) (-2) 4 4)
+                else at (Tri sea (P (-6) (-2)) (P (-12) (-7)) (P 1 0))
+                     *> at (Oval ink (-10) (-6) 22 14) *> at (Oval oc (-9) (-6) 20 11)
+                     *> at (Oval foam (-4) (-5) 10 7) *> at (Box cream 6 (-1) 8 3)) (escorts g)
       *> traverse_ (\(Spark q n kindTag) -> let at = place q wOut in case kindTag of
            1 -> at (Box gold (-7) (-1) 15 3) *> at (Box cream (-1) (-7) 3 15)
            2 -> let d = 10 - n in at (Oval skyBlue (d-2) (-d) 5 5) *> at (Oval cream (-d) (d-2) 4 4)
            _ -> let r = 19 - n in
                 at (Oval gold (r-2) (-2) 6 6) *> at (Oval gold (-r-2) (-2) 6 6) *> at (Oval coral (-2) (r-2) 5 5)
                 *> at (Oval coral (-2) (-r-2) 5 5) *> at (Oval cream (r-2) (r-2) 4 4) *> at (Oval cream (-r-2) (-r-2) 4 4)) (sparks g)
+      *> when (shield g >= 4) (atPilot (Oval skyBlue (-34) (-33) 69 64) *> atPilot (Oval deep (-31) (-30) 63 58))
       *> when (shield g >= 3) (atPilot (Oval gold (-31) (-30) 63 58) *> atPilot (Oval deep (-28) (-27) 57 52))
       *> when (shield g >= 2) (atPilot (Oval melon (-28) (-27) 57 52) *> atPilot (Oval deep (-25) (-24) 51 46))
       *> when (shield g >= 1) (atPilot (Oval foam (-25) (-24) 51 46) *> atPilot (Oval deep (-22) (-21) 45 40))
@@ -278,9 +330,10 @@ renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overla
     slotText n name =
       let x = 90+(n-1)*108; active = gauge g == n; maxed = slotMaxed g n
       in out (Label (if active then ink else if maxed then gold else cream) (x+7) 379 13 name)
+    maxShd = maxShieldFor cr
     speedTxt  = case speed g of   { 0 -> "SPEED  0";  1 -> "SPEED  1";  2 -> "SPEED  2";  3 -> "SPEED  3";  _ -> "SPEED MAX" }
     spreadTxt = case spread g of  { 0 -> "WEAPON 0";  1 -> "WEAPON 1";  2 -> "WEAPON 2";  3 -> "WEAPON 3";  _ -> "WEAPON MAX" }
-    shieldTxt = case shield g of  { 0 -> "SHIELD 0";  1 -> "SHIELD 1";  2 -> "SHIELD 2";  _ -> "SHIELD MAX" }
+    shieldTxt = if shield g >= maxShd then "SHIELD MAX" else "SHIELD " ++ padInt 1 (shield g) ""
     optTxt    = case options g of { 0 -> "OPTION 0";  1 -> "OPTION 1";  2 -> "OPTION 2";  3 -> "OPTION 3";  _ -> "OPTION MAX" }
     seekTxt   = case seeker g of  { 0 -> "SEEKER 0";  1 -> "SEEKER 1";  2 -> "SEEKER 2";  _ -> "SEEKER MAX" }
     equipHint
@@ -292,9 +345,9 @@ renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overla
     heavyTarget = findHeavy (foes g)
     mult = multiplier g
     cReadyTxt = if energy g >= 100 then "[C] 必殺OK!" else "C " ++ padInt 3 (energy g) "%"
-    noUpgrades = speed g == 0 && spread g == 0 && shield g == 0 && options g == 0 && seeker g == 0
+    noUpgrades = speed g == 0 && spread g == 0 && options g == 0 && seeker g == 0
+                 && shield g == (if cr == Genbu then 1 else 0)
     coachEquip = phase g == Playing && gauge g > 0 && noUpgrades
-    -- Emit all HUD boxes first, then all HUD text labels in one contiguous GDI pass.
     hudBoxes =
       out (Box ink 0 0 720 40) *> out (Box melon 0 38 (min 720 (div (tick g*720) bossTime)) 2)
       *> out (Box ink 0 368 720 37)
@@ -328,27 +381,58 @@ renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overla
     patternName Whirlpool = "II   /   WHIRLPOOL"
     patternName Eclipse = "III   /   ECLIPSE"
     card heading detail foot =
-      out (Box sea 129 101 469 207) *> out (Box ink 122 94 469 207) *> out (Box melon 122 94 469 4)
-      *> out (Label gold 150 110 20 "潮蝕    /    KUROSHIO")
-      *> out (Label cream 148 140 42 heading) *> out (Label foam 150 204 17 detail)
-      *> out (Label gold 150 252 18 foot)
+      out (Box sea 114 96 492 214) *> out (Box ink 108 90 492 214) *> out (Box melon 108 90 492 4)
+      *> out (Label gold 136 108 19 ("潮蝕   /   " ++ craftName cr ++ "  [" ++ rankName (rank g) ++ "]"))
+      *> out (Label cream 134 138 40 heading) *> out (Label foam 136 198 17 detail)
+      *> out (Label gold 136 244 16 foot)
+      *> out (Label melon 136 272 13 "X キー : タイトル画面へ戻って機体・難易度を変更")
     overlay = case phase g of
       Title ->
-        out (Box sea 50 68 628 266) *> out (Box ink 44 62 628 266) *> out (Box gold 44 62 628 3)
-        *> out (Box sea 68 176 580 2)
-        *> out (Sprite Ace 464 88 176 104)
-        *> out (Label gold 68 80 17 "潮蝕   /   KUROSHIO   0.3.1")
-        *> out (Label cream 66 108 42 "TIDAL ECLIPSE")
-        *> out (Label gold 68 186 17 "ENTER / SPACE     出撃（押しっぱなしでオート連射）")
-        *> out (Label cream 68 216 13 "矢印キー : 移動      SHIFT長押し : 低速精密移動 ＋ 正面へ集中砲火 ＋ カプセル吸引")
-        *> out (Label foam 68 240 13 "X キー : 光っている下の装備枠を強化（MAX枠で押すと 6秒間 OVERDRIVE 覚醒連射！）")
-        *> out (Label foam 68 264 13 "C キー : 潮撃波（敵弾を黄金の星に変えて一掃）      SHIFT + C : 貫通波動砲")
-        *> out (Label melon 68 292 12 "コツ : 敵弾にかすめる（グレイズ）とCゲージ＆倍率UP  /  プレイ中 P キーで詳しいガイド")
+        let selC = craft g
+            selR = rank g
+            shipBox idx c x name role line1 line2 theme =
+              let active = selC == c
+                  border = if active then theme else sea
+                  bgCol  = if active then 0x1e3c58 else deep
+              in out (Box border x 146 198 104)
+                 *> out (Box bgCol (x+2) 148 194 100)
+                 *> when active (out (Box theme x 146 198 4))
+                 *> out (Label (if active then theme else cream) (x+10) 155 15 (idx ++ "  " ++ name))
+                 *> out (Label (if active then cream else foam) (x+10) 177 11 role)
+                 *> out (Label (if active then gold else foam) (x+10) 199 12 line1)
+                 *> out (Label (if active then cream else foam) (x+10) 219 11 line2)
+            rankPill r x labelTxt theme =
+              let active = selR == r
+              in out (Box (if active then theme else deep) x 76 86 24)
+                 *> out (Label (if active then ink else foam) (x+9) 81 12 labelTxt)
+            rankDesc = case selR of
+              Mild   -> "入門 : 残機5・復活珠2・敵弾ゆっくりで安心"
+              Arcade -> "標準 : 序盤やさしく段階的に熱くなる快適設定"
+              Mania  -> "熟練 : 開幕から激しい弾幕 ＆ スコア1.5倍"
+        in out (Box sea 38 52 650 304) *> out (Box ink 32 46 650 304) *> out (Box gold 32 46 650 3)
+           *> out (Box sea 52 126 610 2) *> out (Box sea 52 258 610 2)
+           -- Title & Difficulty selector (Up/Down)
+           *> out (Label gold 52 58 15 "潮蝕   /   KUROSHIO   0.4")
+           *> out (Label cream 50 78 36 "TIDAL ECLIPSE")
+           *> out (Label foam 384 56 12 "▲▼ 上下キーで難易度選択")
+           *> rankPill Mild 384 "MILD 入門" melon
+           *> rankPill Arcade 476 "ARCADE 標準" gold
+           *> rankPill Mania 568 "ECLIPSE 熟練" coral
+           *> out (Label (case selR of { Mild -> melon; Arcade -> gold; Mania -> coral }) 384 105 12 rankDesc)
+           -- 3 Ship selector cards (Left/Right)
+           *> out (Label gold 52 130 12 "◀▶ 左右キーで出撃する自機を選択（3機種でショット・子機・必殺技が変化）")
+           *> shipBox "1" Kuroshio 52  "黒潮丸"     "BALANCE / 広域制圧型"  "最大9方向拡散＋追従子機" "迷ったらコレ！王道万能機" foam
+           *> shipBox "2" Hayate   258 "疾風・鉄火" "SPEED / 貫通＆自動照準" "雑魚貫通ランス＋自動狙撃" "高速移動＆長時間波動砲" coral
+           *> shipBox "3" Genbu    464 "玄武・大皿" "HEAVY / 防弾ビット＆重砲" "敵弾消去ビット＋2倍重砲" "初期バリア付の鉄壁重装機" melon
+           -- Launch & quick controls
+           *> out (Label gold 52 266 17 "ENTER / SPACE     出撃！（押しっぱなしでオート連射）")
+           *> out (Label cream 52 294 12 "矢印: 移動   SHIFT長押し: 低速＋集中砲火＋吸引   X: 光った枠を強化(MAX枠は覚醒)   C / SHIFT+C: 必殺技")
+           *> out (Label melon 52 316 12 "ヒント: 敵弾にかすめる(グレイズ)とC＆倍率UP  /  プレイ中 P キーでいつでも詳しいガイド表示")
       Port ->
         let nxt = route (stage g + 1)
         in out (Box sea 56 68 616 264) *> out (Box ink 50 62 616 264) *> out (Box gold 50 62 616 3)
            *> out (Box sea 74 162 568 2)
-           *> out (Label gold 74 78 18 (clearTitle zone))
+           *> out (Label gold 74 78 18 (clearTitle zone ++ "   [" ++ craftName cr ++ "]"))
            *> out (Label cream 74 104 22 "補給港   —   報酬をひとつ選んで次の海域へ")
            *> out (Label melon 74 138 13 ("現在の状態 :   LIFE " ++ padInt 1 (lives g) ("/6     復活珠 " ++ padInt 1 (charms g) ("/3     炉心 Lv." ++ padInt 1 (reactor g) "/5"))))
            *> out (Label foam 74 174 15 "1   船体修理     LIFE +3 回復（最大6） — 迷ったらコレ！ [Space / Enter でも選択]")
@@ -356,11 +440,11 @@ renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overla
            *> out (Label foam 74 232 15 ("3   炉心強化     炉心 Lv." ++ padInt 1 (reactor g) "/5 → +1 ＋ LIFE +1  — 潮撃波・波動砲の威力UP"))
            *> out (Label gold 74 274 14 ("次の海域 :  " ++ stageTitle nxt ++ "   （敵旗艦 : " ++ flagship nxt ++ "）"))
       Paused ->
-        let statusLine = "現在の装備 :  SPEED " ++ showLv (speed g) 4
-              ("  /  WEAPON " ++ showLv (spread g) 4
-              ("  /  SHIELD " ++ showLv (shield g) 3
-              ("  /  OPTION " ++ showLv (options g) 4
-              ("  /  SEEKER " ++ showLv (seeker g) 3 ""))))
+        let statusLine = craftName cr ++ " [" ++ rankName (rank g) ++ "] :  SPEED " ++ showLv (speed g) 4
+              (" / WEAPON " ++ showLv (spread g) 4
+              (" / SHIELD " ++ showLv (shield g) maxShd
+              (" / OPTION " ++ showLv (options g) 4
+              (" / SEEKER " ++ showLv (seeker g) 3 ""))))
         in out (Box sea 50 60 628 282) *> out (Box ink 44 54 628 282) *> out (Box melon 44 54 628 3)
            *> out (Box sea 68 132 580 2)
            *> out (Label gold 68 70 19 "PAUSED   /   一時停止・遊び方ガイド")
@@ -371,8 +455,8 @@ renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overla
            *> out (Label foam 68 219 13 "・必殺技 (C 100%) : [C] 潮撃波＝全弾スター変換＆無敵  /  [SHIFT+C] 波動砲＝高威力貫通ビーム")
            *> out (Label cream 68 245 13 "・補給品 :  [+] 船体修理 (LIFE+1)    [P] 復活珠 (残機0で自動蘇生)    [R] 炉心 (必殺威力UP)")
            *> out (Label gold 68 286 16 "P   ゲーム再開 (Resume)                    ESC   終了 (Quit)")
-      Lost -> card "ORDER UP!" ("Final score    " ++ padInt 1 (score g) "") "ENTER   /   もう一度出撃 (Try again)"
-      Clear -> card "ALL SEAS CLEAR" ("全十海域制覇    SCORE  " ++ padInt 1 (score g) "") "ENTER   /   再出撃 (Fly again)"
+      Lost -> card "ORDER UP!" ("Final score    " ++ padInt 1 (score g) "") "ENTER / SPACE : 同じ機体で再出撃"
+      Clear -> card "ALL SEAS CLEAR" ("全十海域制覇    SCORE  " ++ padInt 1 (score g) "") "ENTER / SPACE : 再出撃"
       Playing | caution (tick g) ->
         let off = -20 + mod (tick g) 25
         in out (Box 0x341e31 0 128 720 132) *> out (Box coral 0 129 720 2) *> out (Box coral 0 257 720 2)
@@ -387,7 +471,7 @@ renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overla
                   out (Label coral 24 45 15 "先遣巡洋艦 接近！ 撃破で画面上の全敵弾をスター変換！")
               | energy g >= 100 && pelletsLength (hazards g) >= 65 ->
                   out (Label gold 24 45 13 "ピンチ時は [C] 潮撃波（全弾スター変換） /  [SHIFT+C] 貫通波動砲！")
-              | tick g < 90 -> out (Label cream 24 46 18 stageLabel)
+              | tick g < 90 -> out (Label cream 24 46 18 (stageLabel ++ "   —   " ++ craftName cr))
               | otherwise -> pure ()
 
 newtype DList a = DList { runDList :: [Shape] -> [Shape] }

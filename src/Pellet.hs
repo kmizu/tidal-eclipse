@@ -7,7 +7,7 @@ module Pellet
   , pelletScale, emit, pelletAt, pelletStyle
   , Pellets, emptyPellets, pelletsFromList, pelletsToList, pelletsNull, pelletsLength
   , Volley(..), pushPellet, runVolley, movePellets, stepPellets
-  , anyPelletNear, countPelletsNear, pelletsToStars, clearPelletsNear, forPellets_
+  , anyPelletNear, countPelletsNear, pelletsToStars, clearPelletsNear, clearPelletsAtPoints, forPellets_
   ) where
 
 import Control.Monad ((>=>))
@@ -208,6 +208,36 @@ clearPelletsNear r center ps@(Pellets (ByteArray src#))
                               in loop (i+1) wIdx stars' (cleared+1) st0
                          else case writeWord64Array# dst# w# raw st0 of
                                 st1 -> loop (i+1) (wIdx+1) stars cleared st1
+          in loop 0 0 [] 0 s1
+  where n = pelletsLength ps
+
+-- Erase enemy bullets intercepted by guardian bit positions.
+clearPelletsAtPoints :: Int -> [Point] -> Pellets -> (Pellets, [Point], Int)
+clearPelletsAtPoints _ [] ps = (ps, [], 0)
+clearPelletsAtPoints r pts ps@(Pellets (ByteArray src#))
+  | n == 0 = (emptyPellets, [], 0)
+  | otherwise = runST $ do
+      let !(I# bytes#) = n `unsafeShiftL` 3
+      ST $ \s0 -> case newByteArray# bytes# s0 of
+        (# s1, dst# #) ->
+          let loop i@(I# i#) wIdx@(I# w#) sparks cleared st0
+                | i >= n =
+                    if cleared == 0
+                      then (# st0, (ps, [], 0) #)
+                      else if wIdx == 0
+                        then (# st0, (emptyPellets, sparks, cleared) #)
+                        else let !(I# finalBytes#) = wIdx `unsafeShiftL` 3
+                             in case shrinkMutableByteArray# dst# finalBytes# st0 of
+                                  st1 -> case unsafeFreezeByteArray# dst# st1 of
+                                    (# st2, ba# #) -> (# st2, (Pellets (ByteArray ba#), sparks, cleared) #)
+                | otherwise =
+                    let raw = indexWord64Array# src# i#
+                        bp  = pelletAt (Pellet (W64# raw))
+                    in if any (near r bp) pts
+                         then let sp' = if cleared < 12 then bp : sparks else sparks
+                              in loop (i+1) wIdx sp' (cleared+1) st0
+                         else case writeWord64Array# dst# w# raw st0 of
+                                st1 -> loop (i+1) (wIdx+1) sparks cleared st1
           in loop 0 0 [] 0 s1
   where n = pelletsLength ps
 

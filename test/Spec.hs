@@ -13,7 +13,7 @@ check name ok = unless ok (fail name)
 main :: IO ()
 main = do
   let start = step idle { confirm = True } initial
-      at f g = g { foes = [f], shots = [Shot (pos f) (P 0 0)] }
+      at f g = g { foes = [f], shots = [Shot (pos f) (P 0 0) 1] }
       squid = mkFoe Squid (P 220 200) 200 0 1 True
       boss = mkFoe Pudding (P 610 200) 200 0 1 False
       popped = step idle (at squid start)
@@ -24,7 +24,31 @@ main = do
         [emit Needle (pilot start) 0 0, emit Pearl (add (pilot start) (P 40 0)) 0 0] }
       paused = step idle { pause = True } start
       leftmost = iterate (step idle { horizontal = -1 }) start !! 60
-  check "start" (phase start == Playing)
+  check "start" (phase start == Playing && craft start == Kuroshio && rank start == Arcade)
+  -- Title screen ship & difficulty selection
+  let pickHayate = step idle { horizontal = 1 } initial
+      pickGenbu  = step idle { horizontal = 1 } (step idle pickHayate)
+      pickMild   = step idle { vertical = -1 } pickGenbu
+      launchedGenbuMild = step idle { confirm = True } pickMild
+  check "title screen selects craft and difficulty rank"
+    (craft pickHayate == Hayate && craft pickGenbu == Genbu && rank pickMild == Mild
+      && phase launchedGenbuMild == Playing && craft launchedGenbuMild == Genbu
+      && lives launchedGenbuMild == 5 && charms launchedGenbuMild == 2 && shield launchedGenbuMild == 1)
+  -- Hayate piercing center lance skewers two small foes in one bolt!
+  let twoSquids = [mkFoe Squid (P 130 201) 204 0 1 False, mkFoe Squid (P 134 201) 204 0 1 False]
+      hayateStart = launchGame Hayate Arcade
+      skewered = step idle (hayateStart { foes = twoSquids, shots = [Shot (P 120 204) (P 14 0) (-1)] })
+      skewered2 = step idle skewered
+  check "hayate piercing lance destroys multiple small enemies"
+    (length (foes skewered) <= 1 && null (foes skewered2) && not (null (shots skewered)))
+  -- Hayate extended wave cannon & Genbu bullet-intercepting guardian bits
+  let hayateBeam = step idle { special = True, focus = True } (hayateStart { foes = [squid] })
+      genbuBits  = (launchGame Genbu Arcade) { options = 2, focused = True }
+      bitPos     = head (escorts genbuBits)
+      genbuBlock = step idle { focus = True } (genbuBits { hazards = pelletsFromList [emit Pearl bitPos 0 0] })
+  check "hayate fires extended crimson wave cannon" (lance hayateBeam == 108)
+  check "genbu guardian bits neutralize incoming enemy bullets"
+    (pelletsNull (hazards genbuBlock) && lives genbuBlock == 3 && shield genbuBlock == 1)
   check "pause freezes simulation" (phase paused == Paused && step idle paused == paused)
   check "resume" (step idle { pause = True } paused == start)
   check "movement boundary" (px (pilot leftmost) == 20)
@@ -48,7 +72,6 @@ main = do
     (lives protected == 3 && shield protected == 1 && grace protected > 0
       && pelletsNull (hazards protected) && not (null (stars protected))
       && Cancel `elem` effects protected && lives (strike protected) == 3)
-  -- Power-up tiers & Overdrive boost when slot is maxed
   let maxWeapon = start { spread = 4, options = 4 }
       wideVolley = step idle { firing = True } maxWeapon
       focusVolley = step idle { firing = True, focus = True } maxWeapon
@@ -57,18 +80,21 @@ main = do
     (length (escorts maxWeapon) == 4 && length (shots wideVolley) == 13 && length (shots focusVolley) == 10)
   check "pressing X on maxed slot triggers Overdrive boost"
     (overdrive boosted >= 359 && energy boosted >= 70 && Install `elem` effects boosted)
-  -- Graze & Chain Multiplier
   let grazedStep = step idle (start { energy = 50, hazards = pelletsFromList [emit Pearl (add (pilot start) (P 12 0)) 0 0] })
       chained = step idle (at squid (start { chain = 24, chainTimer = 60 }))
   check "grazing near bullets charges energy and builds chain without taking damage"
     (lives grazedStep == 3 && chain grazedStep > 0 && energy grazedStep > 50)
   check "chain multiplier scales kill score"
     (multiplier chained >= 4 && score chained >= 400)
-  let lost = strike start { lives = 1, charms = 0 }
+  let lost = strike (launchGame Hayate Mania) { lives = 1, charms = 0 }
       rescued = strike start { lives = 1 }
   check "revival consumes one charm and clears bullets" (lives rescued == 3 && charms rescued == 0
       && phase rescued == Playing && grace rescued == 180 && pelletsNull (hazards rescued))
-  check "last hit and restart" (phase lost == Lost && step idle { confirm = True } lost == start)
+  check "last hit preserves selected craft/rank on retry and X returns to title"
+    (phase lost == Lost
+      && step idle { confirm = True } lost == launchGame Hayate Mania
+      && phase (step idle { upgrade = True } lost) == Title
+      && craft (step idle { upgrade = True } lost) == Hayate)
   check "mid-stage vanguard arrives and cancels bullets into loot on defeat"
     (let vArrive = step idle start { tick = vanguardTime - 1 }
          vKill = step idle (at (mkFoe (Vanguard 1) (P 520 200) 200 0 1 True)
@@ -78,7 +104,6 @@ main = do
         && length (capsules vKill) == 2 && length (cargo vKill) == 1)
   check "boss arrives" (map kind (foes (step idle start { tick = bossTime-1 })) == [Pudding])
   check "first boss opens port" (phase (step idle (at boss start)) == Port)
-  -- Boss Phase Break cancels active bullets into gold stars
   let thresh = (2 * bossHealth) `div` 3 + 1
       phaseBreakStep = step idle (at (boss { hp = thresh })
         (start { hazards = pelletsFromList [emit Needle (P 320 180) 0 0, emit Ember (P 360 220) 0 0] }))
@@ -109,10 +134,9 @@ main = do
       check "scoop reaches the marked lane" (tip < 100 && inScoop (P 100 y) incoming)
       check "vertical dodge clears spoon" (not (inScoop (P 100 (y+22)) incoming))
     _ -> fail "boss scoop sequence"
-  -- Verify Stages 2..10 Admiral flagships also execute telegraphed heavy mechanics
   let adm2 = mkFoe (Admiral 2) (P 600 205) 205 210 (maxHull 2) False
-      adm3 = mkFoe (Admiral 3) (P 600 205) 205 150 (maxHull 3) False
-      adm5 = mkFoe (Admiral 5) (P 600 205) 205 100 (maxHull 5) False
+      adm3 = mkFoe (Admiral 3) (P 600 205) 205 160 (maxHull 3) False
+      adm5 = mkFoe (Admiral 5) (P 600 205) 205 120 (maxHull 5) False
       adm10 = mkFoe (Admiral 10) (P 600 205) 205 90 100 False
   check "admiral flagships deploy telegraphed lance, laser, cluster, and broadsides"
     (scoop adm2 /= Nothing && caramel adm3 /= Nothing && cherry adm5 /= Nothing && not (null (broadsides adm10)))
@@ -141,11 +165,12 @@ main = do
         && inRay (P 100 y) ray && lives hit == 2 && not (inRay (P 100 (y+14)) ray))
       check "beam ends before recovery" (caramel (bossAt 810) == Nothing)
     _ -> fail "brulee sequence"
-  check "scene generation" (all (not . null . scene) [initial,start,paused,popped,lost,boosted,phaseBreakStep])
+  check "scene generation across all crafts"
+    (all (not . null . scene) [initial, pickHayate, pickGenbu, start, hayateBeam, genbuBlock, paused, popped, lost])
   ref <- newIORef []
-  renderScene (\s -> modifyIORef' ref (s :)) phaseBreakStep
+  renderScene (\s -> modifyIORef' ref (s :)) genbuBlock
   streamed <- reverse <$> readIORef ref
-  check "streaming renderScene matches pure scene" (streamed == scene phaseBreakStep)
+  check "streaming renderScene matches pure scene" (streamed == scene genbuBlock)
   let dense = pelletsFromList [emit (toEnum (mod k 3)) (P (150 + mod (k*17) 500) (60 + mod (k*31) 280)) 0.25 0 | k <- [0..1499]]
   check "dense 1500-bullet buffer" (pelletsLength dense == 1500 && pelletsLength (movePellets dense) == 1500)
   let nova = step idle { special=True } start { foes = [squid], hazards = pelletsFromList [emit Ember (P 300 200) 0 0] }
@@ -159,9 +184,9 @@ main = do
         [flag] -> step idle (at flag {pos=P 610 205,hp=1} g)
         _ -> error "expected one flagship at the end of this stage"
       next g = step idle {supply=Just Reactor} (finish g)
-      fleet = take finalStage (iterate next start { options=1 })
-  check "ten sorties with persistent gear and scores" (map stage fleet == [1..10]
-     && all ((==Playing) . phase) fleet && all ((==1) . options) fleet
+      fleet = take finalStage (iterate next (launchGame Hayate Arcade) { options=1 })
+  check "ten sorties with persistent craft, gear, and scores" (map stage fleet == [1..10]
+     && all ((==Playing) . phase) fleet && all ((==Hayate) . craft) fleet && all ((==1) . options) fleet
      && reactor (last fleet)==5 && score (last fleet) >= 225000)
   check "only last flagship ends campaign" (map (phase . finish) fleet == replicate 9 Port ++ [Clear])
   putStrLn "All game checks passed."
