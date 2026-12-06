@@ -53,6 +53,11 @@ padInt width n tailStr = go width (max 0 n) tailStr
   where go w v acc | w <= 1 && v < 10 = toEnum (48 + v) : acc
                    | otherwise = let (q, r) = quotRem v 10 in go (w - 1) q (toEnum (48 + r) : acc)
 
+showLv :: Int -> Int -> String -> String
+showLv lv maxLv rest
+  | lv >= maxLv = "MAX" ++ rest
+  | otherwise   = "Lv." ++ padInt 1 lv rest
+
 {-# INLINE ship #-}
 ship :: Applicative f => (Shape -> f ()) -> Game -> f ()
 ship at g =
@@ -136,7 +141,7 @@ dessertEffects out f =
   where
     chain (Rangefinder gap) =
       loopStep 18 24 536 (\x -> out (Box foam x (gap-28) 6 1) *> out (Box foam x (gap+28) 6 1))
-      *> out (Label foam 28 (gap-9) 13 "PASSAGE")
+      *> out (Label foam 24 (gap-8) 14 "▲ 安全通路  PASSAGE ▼")
     chain (AnchorChain links) = traverse_ (\p ->
       let at = place p out
       in at (Oval plum (-6) (-6) 13 13) *> at (Tri gold (P 0 (-6)) (P 5 0) (P 0 6))
@@ -156,6 +161,7 @@ dessertEffects out f =
       | burning r = ribbon coral 9 *> ribbon gold 5 *> ribbon cream 2
       | otherwise = loopStep 0 13 u (\x -> out (Box gold x (rayHeight r x) 7 2))
                     *> out (Oval gold (u-9) (v-9) 18 18) *> out (Oval cream (u-5) (v-5) 10 10)
+                    *> out (Label gold (max 24 (u - 240)) (clamp 48 338 (v - 24)) 13 "熱線チャージ中！ 点線から離れろ")
       where
         P u v = nozzle r
         h = rayHeight r 0
@@ -207,9 +213,11 @@ renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overla
     wOut = if shk <= 0 || phase g /= Playing then out else place cam out
     spoon f = case scoop f of
       Just (Mark y) ->
-        let warn = if kind f == Pudding then "SPOON INCOMING!" else "DANGER   /   LANCE LOCK!"
+        let warn = if kind f == Pudding
+                     then "注意！ 巨大スプーン突撃 — 上下へ避けろ"
+                     else "注意！ 高速突撃ライン — 上下へ避けろ"
         in loopStep (mod (tick g) 20) 20 719 (\x -> wOut (Box gold x (y-1) 10 2))
-           *> wOut (Label gold 19 (y-23) 16 warn)
+           *> wOut (Label gold 268 (y-22) 14 warn)
       Just (Sweep (P x y)) ->
         let barCol = if kind f == Pudding then foam else coral
         in wOut (Box barCol (x+20) (y-6) (720-x) 12) *> wOut (Oval cream x (y-14) 42 28)
@@ -220,8 +228,12 @@ renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overla
     world = traverse_ spoon (foes g) *> traverse_ (dessertEffects wOut) (foes g) *> traverse_ (enemy wOut) (foes g)
       *> traverse_ (\(Crate item q) ->
            let at = place q wOut
+               (sym, sub) = case item of
+                 Repair     -> ("+", "修理+1")
+                 PearlCharm -> ("P", "復活珠")
+                 Reactor    -> ("R", "炉心UP")
            in at (Oval ink (-13) (-13) 27 27) *> at (Oval gold (-11) (-11) 23 23) *> at (Oval deep (-8) (-8) 17 17)
-              *> at (Label cream (-5) (-8) 14 (case item of { Repair -> "+"; PearlCharm -> "P"; Reactor -> "R" }))) (cargo g)
+              *> at (Label cream (-5) (-9) 14 sym) *> at (Label gold (-18) 15 11 sub)) (cargo g)
       *> when (lance g > 0) (let P x y = pilot g in wOut (Box sea x (y-13) (720-x) 26)
               *> wOut (Box skyBlue x (y-8) (720-x) 16) *> wOut (Box cream x (y-3) (720-x) 6))
       *> when (surge g > 0) (let r = fromIntegral (36-surge g)*16 :: Double; P px0 py0 = pilot g in
@@ -259,73 +271,123 @@ renderScene out g = background wOut (stage g) (tick g) *> world *> hud *> overla
            in wOut (Oval ink (bx-5) (by-5) 11 11) *> wOut (Oval rim (bx-4) (by-4) 9 9) *> wOut (Oval cream (bx-2) (by-2) 5 5))
       *> when (focused g) (atPilot (Oval ink (-5) (-5) 11 11)
            *> atPilot (Oval cream (-coreRadius) (-coreRadius) (2*coreRadius+1) (2*coreRadius+1)))
-    slot n name = let x = 90+(n-1)*108; active = gauge g == n; maxed = slotMaxed g n
-                      bg = if active then (if maxed then coral else gold) else deep
-                  in out (Box bg x 374 104 25)
-                     *> out (Label (if active then ink else if maxed then gold else cream) (x+7) 378 14 name)
-    speedTxt  = case speed g of  { 0 -> "SPEED  0";  1 -> "SPEED  1";  2 -> "SPEED  2";  3 -> "SPEED  3";  _ -> "SPEED  MAX" }
-    spreadTxt = case spread g of { 0 -> "WEAPON 0";  1 -> "WEAPON 1";  2 -> "WEAPON 2";  3 -> "WEAPON 3";  _ -> "WEAPON MAX" }
-    shieldTxt = case shield g of { 0 -> "SHIELD 0";  1 -> "SHIELD 1";  2 -> "SHIELD 2";  _ -> "SHIELD MAX" }
-    optTxt    = case options g of { 0 -> "OPTION 0"; 1 -> "OPTION 1";  2 -> "OPTION 2";  3 -> "OPTION 3";  _ -> "OPTION MAX" }
-    seekTxt   = case seeker g of { 0 -> "SEEKER 0";  1 -> "SEEKER 1";  2 -> "SEEKER 2";  _ -> "SEEKER MAX" }
-    equipHint = if gauge g >= 1 && slotMaxed g (gauge g) then "X  BOOST!" else "X  EQUIP"
+    slotBg n =
+      let x = 90+(n-1)*108; active = gauge g == n; maxed = slotMaxed g n
+          bg = if active then (if maxed then coral else gold) else deep
+      in out (Box bg x 374 104 25)
+    slotText n name =
+      let x = 90+(n-1)*108; active = gauge g == n; maxed = slotMaxed g n
+      in out (Label (if active then ink else if maxed then gold else cream) (x+7) 379 13 name)
+    speedTxt  = case speed g of   { 0 -> "SPEED  0";  1 -> "SPEED  1";  2 -> "SPEED  2";  3 -> "SPEED  3";  _ -> "SPEED MAX" }
+    spreadTxt = case spread g of  { 0 -> "WEAPON 0";  1 -> "WEAPON 1";  2 -> "WEAPON 2";  3 -> "WEAPON 3";  _ -> "WEAPON MAX" }
+    shieldTxt = case shield g of  { 0 -> "SHIELD 0";  1 -> "SHIELD 1";  2 -> "SHIELD 2";  _ -> "SHIELD MAX" }
+    optTxt    = case options g of { 0 -> "OPTION 0";  1 -> "OPTION 1";  2 -> "OPTION 2";  3 -> "OPTION 3";  _ -> "OPTION MAX" }
+    seekTxt   = case seeker g of  { 0 -> "SEEKER 0";  1 -> "SEEKER 1";  2 -> "SEEKER 2";  _ -> "SEEKER MAX" }
+    equipHint
+      | gauge g == 0 = "P  ガイド"
+      | slotMaxed g (gauge g) = "[X] 覚醒!"
+      | otherwise = "[X] 装備!"
     findHeavy [] = Nothing
     findHeavy (f:fs) | isBoss f || isElite f = Just f | otherwise = findHeavy fs
+    heavyTarget = findHeavy (foes g)
     mult = multiplier g
-    hud = out (Box ink 0 0 720 40) *> out (Box melon 0 38 (min 720 (div (tick g*720) bossTime)) 2)
-          *> out (Label cream 14 8 20 ("SCORE  " ++ padInt 7 (score g) ""))
-          *> out (Label gold 545 8 17 ("LIFE " ++ padInt 1 (lives g) ("   復活珠 " ++ padInt 1 (charms g) "")))
-          *> out (Box ink 0 368 720 37) *> out (Label foam 14 378 14 "CAPSULE")
-          *> slot 1 speedTxt *> slot 2 spreadTxt *> slot 3 shieldTxt *> slot 4 optTxt *> slot 5 seekTxt
-          *> out (Label (if overdrive g > 0 then gold else foam) 632 378 14 equipHint)
-          *> out (Label (if energy g >= 100 then gold else foam) 174 11 14 ("C " ++ padInt 3 (energy g) "%"))
-          *> out (Label cream 240 10 16 stageLabel)
-          *> (case findHeavy (foes g) of
-                Just f ->
-                  let tag = if isBoss f then patternName (bossPhase f) else "VANGUARD   /   ELITE"
-                  in out (Label cream 409 4 12 tag)
-                     *> out (Box sea 407 22 108 6) *> out (Box coral 407 22 (max 0 (div (hp f*108) (hull f))) 6)
-                Nothing ->
-                  if overdrive g > 0
-                    then out (Label gold 412 5 13 "OVERDRIVE!")
-                         *> out (Box deep 412 23 102 5) *> out (Box gold 412 23 (min 102 (div (overdrive g * 102) 360)) 5)
-                    else when (mult >= 2)
-                           (out (Label (if mult >= 6 then coral else gold) 416 9 16 ("x" ++ padInt 1 mult ("  CHAIN " ++ padInt 2 (chain g) "")))))
+    cReadyTxt = if energy g >= 100 then "[C] 必殺OK!" else "C " ++ padInt 3 (energy g) "%"
+    noUpgrades = speed g == 0 && spread g == 0 && shield g == 0 && options g == 0 && seeker g == 0
+    coachEquip = phase g == Playing && gauge g > 0 && noUpgrades
+    -- Emit all HUD boxes first, then all HUD text labels in one contiguous GDI pass.
+    hudBoxes =
+      out (Box ink 0 0 720 40) *> out (Box melon 0 38 (min 720 (div (tick g*720) bossTime)) 2)
+      *> out (Box ink 0 368 720 37)
+      *> slotBg 1 *> slotBg 2 *> slotBg 3 *> slotBg 4 *> slotBg 5
+      *> (case heavyTarget of
+            Just f -> out (Box sea 407 23 114 6) *> out (Box coral 407 23 (max 0 (div (hp f*114) (hull f))) 6)
+            Nothing -> when (overdrive g > 0)
+              (out (Box deep 412 23 102 5) *> out (Box gold 412 23 (min 102 (div (overdrive g * 102) 360)) 5)))
+      *> when coachEquip (out (Box ink 104 343 512 22) *> out (Box gold 104 343 512 2))
+    hudLabels =
+      out (Label cream 14 9 19 ("SCORE  " ++ padInt 7 (score g) ""))
+      *> out (Label (if energy g >= 100 then gold else foam) 168 12 13 cReadyTxt)
+      *> out (Label cream 246 11 15 stageLabel)
+      *> out (Label gold 545 10 15 ("LIFE " ++ padInt 1 (lives g) ("   復活珠 " ++ padInt 1 (charms g) "")))
+      *> out (Label foam 14 379 13 "CAPSULE")
+      *> slotText 1 speedTxt *> slotText 2 spreadTxt *> slotText 3 shieldTxt *> slotText 4 optTxt *> slotText 5 seekTxt
+      *> out (Label (if gauge g > 0 then gold else foam) 633 379 13 equipHint)
+      *> (case heavyTarget of
+            Just f ->
+              let tag = if isBoss f then patternName (bossPhase f) else "ELITE   /   先遣巡洋艦"
+              in out (Label cream 409 5 12 tag)
+            Nothing ->
+              if overdrive g > 0
+                then out (Label gold 412 5 13 "OVERDRIVE!  覚醒連射中")
+                else when (mult >= 2)
+                       (out (Label (if mult >= 6 then coral else gold) 416 10 15 ("x" ++ padInt 1 mult ("  CHAIN " ++ padInt 2 (chain g) "")))))
+      *> when coachEquip
+           (out (Label gold 118 347 13 "▼ カプセル取得！ 強化したい枠が光っている時に [X] キーを押して装備しよう"))
+    hud = hudBoxes *> hudLabels
     patternName Undertow = "I   /   UNDERTOW"
     patternName Whirlpool = "II   /   WHIRLPOOL"
     patternName Eclipse = "III   /   ECLIPSE"
     card heading detail foot =
       out (Box sea 129 101 469 207) *> out (Box ink 122 94 469 207) *> out (Box melon 122 94 469 4)
-      *> out (Label gold 150 110 22 "潮蝕    /    KUROSHIO")
-      *> out (Label cream 148 140 46 heading) *> out (Label foam 150 206 18 detail)
-      *> out (Label gold 150 254 20 foot)
+      *> out (Label gold 150 110 20 "潮蝕    /    KUROSHIO")
+      *> out (Label cream 148 140 42 heading) *> out (Label foam 150 204 17 detail)
+      *> out (Label gold 150 252 18 foot)
     overlay = case phase g of
-      Title -> out (Box ink 60 80 600 236) *> out (Box gold 60 80 600 3) *> out (Sprite Ace 449 118 184 108)
-               *> out (Label gold 85 100 19 "潮蝕    /    KUROSHIO   0.3") *> out (Label cream 83 136 46 "TIDAL ECLIPSE")
-               *> out (Label gold 85 208 19 "ENTER / SPACE     Launch & rapid fire")
-               *> out (Label cream 85 239 15 "SHIFT  集中砲火・アイテム吸引     C  潮撃波     SHIFT + C  波動砲")
-               *> out (Label foam 85 264 14 "敵弾にかすってC回復＆倍率UP     MAX枠でXを押すとOVERDRIVE発動")
-               *> out (Label sea 85 287 13 "ARROWS  Move     X  Equip / Boost     P  Pause     ESC  Quit")
-      Port -> out (Box ink 70 86 580 216) *> out (Box gold 70 86 580 3) *> out (Label gold 94 102 20 (clearTitle zone))
-              *> out (Label cream 94 134 26 "補給港   /   装備を選んで次の海域へ")
-              *> out (Label foam 94 183 17 "1   船体修理   +3 LIFE     /     Space でも選択")
-              *> out (Label foam 94 210 17 ("2   復活珠       " ++ padInt 1 (charms g) " / 3  個     +1 LIFE"))
-              *> out (Label foam 94 237 17 ("3   炉心強化   Lv." ++ padInt 1 (reactor g) " / 5     +1 LIFE"))
-              *> out (Label gold 94 274 15 ("NEXT   /   " ++ waters (route (stage g+1))))
-      Paused -> card "ON A BREAK" "Your order is on hold." "P   /   Resume"
-      Lost -> card "ORDER UP!" ("Final score    " ++ padInt 1 (score g) "") "ENTER   /   Try again"
-      Clear -> card "ALL SEAS CLEAR" ("全十海域制覇    SCORE  " ++ padInt 1 (score g) "") "ENTER   /   Fly again"
+      Title ->
+        out (Box sea 50 68 628 266) *> out (Box ink 44 62 628 266) *> out (Box gold 44 62 628 3)
+        *> out (Box sea 68 176 580 2)
+        *> out (Sprite Ace 464 88 176 104)
+        *> out (Label gold 68 80 17 "潮蝕   /   KUROSHIO   0.3.1")
+        *> out (Label cream 66 108 42 "TIDAL ECLIPSE")
+        *> out (Label gold 68 186 17 "ENTER / SPACE     出撃（押しっぱなしでオート連射）")
+        *> out (Label cream 68 216 13 "矢印キー : 移動      SHIFT長押し : 低速精密移動 ＋ 正面へ集中砲火 ＋ カプセル吸引")
+        *> out (Label foam 68 240 13 "X キー : 光っている下の装備枠を強化（MAX枠で押すと 6秒間 OVERDRIVE 覚醒連射！）")
+        *> out (Label foam 68 264 13 "C キー : 潮撃波（敵弾を黄金の星に変えて一掃）      SHIFT + C : 貫通波動砲")
+        *> out (Label melon 68 292 12 "コツ : 敵弾にかすめる（グレイズ）とCゲージ＆倍率UP  /  プレイ中 P キーで詳しいガイド")
+      Port ->
+        let nxt = route (stage g + 1)
+        in out (Box sea 56 68 616 264) *> out (Box ink 50 62 616 264) *> out (Box gold 50 62 616 3)
+           *> out (Box sea 74 162 568 2)
+           *> out (Label gold 74 78 18 (clearTitle zone))
+           *> out (Label cream 74 104 22 "補給港   —   報酬をひとつ選んで次の海域へ")
+           *> out (Label melon 74 138 13 ("現在の状態 :   LIFE " ++ padInt 1 (lives g) ("/6     復活珠 " ++ padInt 1 (charms g) ("/3     炉心 Lv." ++ padInt 1 (reactor g) "/5"))))
+           *> out (Label foam 74 174 15 "1   船体修理     LIFE +3 回復（最大6） — 迷ったらコレ！ [Space / Enter でも選択]")
+           *> out (Label foam 74 203 15 ("2   復活珠補給   復活珠 +1（" ++ padInt 1 (charms g) "/3）＋ LIFE +1  — 残機0で自動蘇生＆弾消し"))
+           *> out (Label foam 74 232 15 ("3   炉心強化     炉心 Lv." ++ padInt 1 (reactor g) "/5 → +1 ＋ LIFE +1  — 潮撃波・波動砲の威力UP"))
+           *> out (Label gold 74 274 14 ("次の海域 :  " ++ stageTitle nxt ++ "   （敵旗艦 : " ++ flagship nxt ++ "）"))
+      Paused ->
+        let statusLine = "現在の装備 :  SPEED " ++ showLv (speed g) 4
+              ("  /  WEAPON " ++ showLv (spread g) 4
+              ("  /  SHIELD " ++ showLv (shield g) 3
+              ("  /  OPTION " ++ showLv (options g) 4
+              ("  /  SEEKER " ++ showLv (seeker g) 3 ""))))
+        in out (Box sea 50 60 628 282) *> out (Box ink 44 54 628 282) *> out (Box melon 44 54 628 3)
+           *> out (Box sea 68 132 580 2)
+           *> out (Label gold 68 70 19 "PAUSED   /   一時停止・遊び方ガイド")
+           *> out (Label melon 68 104 13 statusLine)
+           *> out (Label cream 68 144 13 "・戦術のコツ : 道中は通常ショットで広く薙ぎ払い、硬い敵やボスは [SHIFT] 集中砲火で撃破！")
+           *> out (Label foam 68 169 13 "・パワーアップ : 金印の敵を倒すと出るカプセルで下の枠が進む。欲しい枠で [X] を押して装備")
+           *> out (Label foam 68 194 13 "・OVERDRIVE : すでに MAX の枠で [X] を押すと、6秒間の超連射 ＋ Cゲージ40%回復！")
+           *> out (Label foam 68 219 13 "・必殺技 (C 100%) : [C] 潮撃波＝全弾スター変換＆無敵  /  [SHIFT+C] 波動砲＝高威力貫通ビーム")
+           *> out (Label cream 68 245 13 "・補給品 :  [+] 船体修理 (LIFE+1)    [P] 復活珠 (残機0で自動蘇生)    [R] 炉心 (必殺威力UP)")
+           *> out (Label gold 68 286 16 "P   ゲーム再開 (Resume)                    ESC   終了 (Quit)")
+      Lost -> card "ORDER UP!" ("Final score    " ++ padInt 1 (score g) "") "ENTER   /   もう一度出撃 (Try again)"
+      Clear -> card "ALL SEAS CLEAR" ("全十海域制覇    SCORE  " ++ padInt 1 (score g) "") "ENTER   /   再出撃 (Fly again)"
       Playing | caution (tick g) ->
         let off = -20 + mod (tick g) 25
         in out (Box 0x341e31 0 128 720 132) *> out (Box coral 0 129 720 2) *> out (Box coral 0 257 720 2)
            *> loopStep off 25 720 (\x -> out (Tri gold (P x 133) (P (x+13) 133) (P (x+4) 139)))
            *> loopStep off 25 720 (\x -> out (Tri gold (P x 246) (P (x+13) 246) (P (x+4) 252)))
-           *> out (Label gold 64 149 48 "CAUTION") *> out (Label cream 66 209 20 (cautionTitle zone))
+           *> out (Label gold 64 146 44 "CAUTION") *> out (Label cream 66 204 19 (cautionTitle zone))
+           *> out (Label foam 66 232 13 "予告線（点線・安全通路）を見極めて回避し、SHIFT 集中砲火でフェーズを破壊せよ！")
            *> out (Sprite (flagArt (stage g)) 450 140 180 105)
-      Playing | grace g > 110 -> out (Label gold 26 45 17 "復活珠発動   /   REVIVE")
-              | overdrive g > 300 -> out (Label gold 26 45 18 "OVERDRIVE   /   覚醒連射!")
-              | tick g >= vanguardTime && tick g < vanguardTime + 75 -> out (Label coral 26 45 17 "敵先遣艦接近   /   ELITE VANGUARD")
-              | tick g < 80 -> out (Label cream 24 47 19 stageLabel)
+      Playing | grace g > 110 -> out (Label gold 24 45 16 "復活珠発動！ 無敵復帰 ＆ 全弾消去")
+              | overdrive g > 300 -> out (Label gold 24 45 16 "OVERDRIVE 発動！ 超連射 ＆ アイテム吸引")
+              | tick g >= vanguardTime && tick g < vanguardTime + 80 ->
+                  out (Label coral 24 45 15 "先遣巡洋艦 接近！ 撃破で画面上の全敵弾をスター変換！")
+              | energy g >= 100 && pelletsLength (hazards g) >= 65 ->
+                  out (Label gold 24 45 13 "ピンチ時は [C] 潮撃波（全弾スター変換） /  [SHIFT+C] 貫通波動砲！")
+              | tick g < 90 -> out (Label cream 24 46 18 stageLabel)
               | otherwise -> pure ()
 
 newtype DList a = DList { runDList :: [Shape] -> [Shape] }

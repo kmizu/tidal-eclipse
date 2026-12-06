@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name: hashooting
-version: 0.3.0.0
+version: 0.3.1.0
 build-type: Custom
 synopsis: A side-scrolling arcade game in a flying sushi kitchen
 extra-source-files: assets/*.bmp, assets/*.ico, assets/game.rc, assets/audio/*.wav, tools/compose.py
